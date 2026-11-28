@@ -124,6 +124,7 @@ class ArchiveTests(unittest.TestCase):
 
 class ViewerTests(unittest.TestCase):
     def test_search_pagination_media_ranges_and_local_access(self):
+        import select
         import subprocess
         import socket
         import urllib.request
@@ -150,6 +151,9 @@ class ViewerTests(unittest.TestCase):
             address=f'http://127.0.0.1:{port}'
             try:
                 # The viewer prints this line after it binds the port, so the first request never races the start.
+                # A viewer that hangs before the line fails here instead of hanging the suite.
+                ready,_,_=select.select([process.stdout],[],[],10)
+                self.assertTrue(ready,'Viewer printed no ready line within 10 s')
                 self.assertEqual(process.stdout.readline().strip(),f'Transcript data viewer: {address}')
                 with urllib.request.urlopen(address+'/api/summary',timeout=2) as response:summary=json.load(response)
                 self.assertEqual(summary['sources'][0]['records'],55)
