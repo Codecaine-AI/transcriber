@@ -57,7 +57,7 @@ function serve(
     shareRoot,
     staticRoot: paths.staticRoot ?? join(import.meta.dir, "../viewer"),
     nasStatusPath: paths.nasStatusPath ?? join(temp, "nas-status.json"),
-    clock,
+    ...(clock ? { clock } : {}),
     log: quiet,
   });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: viewer.fetch });
@@ -88,7 +88,7 @@ function mkfifo(path: string) {
 }
 
 /// A fetch that gives up after ms: its status, or "timeout".
-// TODO(port:A-FN): timed: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
+// Stays an async step: operator check scripts are out of the Effect port (preset/gate.json).
 async function timed(url: string, ms: number): Promise<number | "timeout"> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(ms) });
@@ -99,7 +99,7 @@ async function timed(url: string, ms: number): Promise<number | "timeout"> {
   }
 }
 
-// TODO(port:A-FN): getJson: convertible: no await or throw in try, no runner in reach, no returned Promise
+// Stays an async step: operator check scripts are out of the Effect port (preset/gate.json).
 const getJson = async (url: string) => {
   const res = await fetch(url);
   return { res, body: (await res.json()) as Record<string, unknown> };
@@ -321,7 +321,7 @@ try {
   );
   // Each take is in one source: the two source totals add up to all takes, and the Wispr Flow
   // takes with no transcription row (no mode, no text) count as wispr-flow.
-  // TODO(port:A-CALLBACK): totalOf: convertible: no await or throw in try, no runner in reach, no returned Promise
+  // Stays an async step: operator check scripts are out of the Effect port (preset/gate.json).
   const totalOf = async (query: string) =>
     (await getJson(`${base}/api/records${query}`)).body.total as number;
   const [all, fromWispr, fromTranscriber] = [

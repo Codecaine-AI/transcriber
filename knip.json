@@ -12,7 +12,14 @@
       "project": ["src/**/*.ts", "scripts/**/*.ts"]
     },
     "Hub": {
-      "entry": ["src/main.ts", "src/backup.ts", "src/export.ts", "src/nas-status.ts", "src/tokens-cli.ts", "deploy/*.ts"],
+      "entry": [
+        "src/main.ts",
+        "src/backup.ts",
+        "src/export.ts",
+        "src/nas-status.ts",
+        "src/tokens-cli.ts",
+        "deploy/*.ts"
+      ],
       "project": ["src/**/*.ts", "deploy/**/*.ts"]
     },
     "Client/hub-sync": {

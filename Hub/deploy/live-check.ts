@@ -30,7 +30,7 @@ function report(address: string, check: string, pass: boolean, evidence: unknown
   console.log(JSON.stringify({ address, check, pass, evidence }));
 }
 
-// TODO(port:A-FN): ssh: convertible: no await or throw in try, no runner in reach, no returned Promise
+// Stays an async step: operator check scripts are out of the Effect port (preset/gate.json).
 async function ssh(command: string): Promise<string> {
   const remote =
     process.env.HUB_CHECK_LOCAL === "1"
@@ -46,7 +46,7 @@ async function ssh(command: string): Promise<string> {
 }
 
 /// Rows of one recording and the files of one FLAC on the share, read on services-01.
-// TODO(port:A-FN): stored: convertible: no await or throw in try, no runner in reach, no returned Promise
+// Stays an async step: operator check scripts are out of the Effect port (preset/gate.json).
 async function stored(recordingId: string, flacSha: string) {
   const q = (t: string) => `select count(*) from ${t} where recording_id='${recordingId}'`;
   const db = await ssh(
@@ -62,7 +62,7 @@ async function stored(recordingId: string, flacSha: string) {
   return { recordings, audio, transcriptions, cleanups, files: Number(files), fileSha };
 }
 
-// TODO(port:A-FN): makeFlac: convertible: no await or throw in try, no runner in reach, no returned Promise
+// Stays an async step: operator check scripts are out of the Effect port (preset/gate.json).
 async function makeFlac(frequency: number): Promise<Uint8Array> {
   const base = `/tmp/hub-live-${randomBytes(4).toString("hex")}`;
   const rate = 16000;
@@ -164,7 +164,7 @@ function cutOff(address: string, body: string, whole: boolean): Promise<void> {
   });
 }
 
-// TODO(port:A-FN): checkAddress: it awaits inside the operand of another await
+// Stays an async step: operator check scripts are out of the Effect port (preset/gate.json).
 async function checkAddress(address: string, n: number) {
   const health = await call(address, "/healthz", { auth: null });
   report(
@@ -390,7 +390,7 @@ async function checkAddress(address: string, n: number) {
 
 /// The client refuses an http hub address before it reads a record or sends a byte. It runs the
 /// client of this checkout (when it is there) with a throwaway log file.
-// TODO(port:A-FN): checkClientRefusesHttp: convertible: no await or throw in try, no runner in reach, no returned Promise
+// Stays an async step: operator check scripts are out of the Effect port (preset/gate.json).
 async function checkClientRefusesHttp(address: string) {
   const main = `${import.meta.dir}/../../Client/hub-sync/src/main.ts`;
   if (!(await Bun.file(main).exists())) return;
@@ -412,7 +412,7 @@ async function checkClientRefusesHttp(address: string) {
   );
 }
 
-// TODO(port:A-FN): checkRevoked: convertible: no await or throw in try, no runner in reach, no returned Promise
+// Stays an async step: operator check scripts are out of the Effect port (preset/gate.json).
 async function checkRevoked(address: string) {
   const flac = await makeFlac(300);
   const res = await call(address, "/v1/records", {

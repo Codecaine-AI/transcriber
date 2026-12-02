@@ -3,11 +3,7 @@
     "target": "ES2023",
     "module": "Preserve",
     "moduleResolution": "bundler",
-    "lib": [
-      "ES2023",
-      "DOM",
-      "DOM.Iterable"
-    ],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "strict": true,
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
@@ -16,9 +12,7 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": [
-      "bun"
-    ],
+    "types": ["bun"],
     "plugins": [
       {
         "name": "@effect/language-service",
@@ -43,11 +37,7 @@
           "effect/reactivity",
           "effect/sql"
         ],
-        "allowedExperimentalApis": [
-          "@effect/ui",
-          "@effect/ui-kit",
-          "@effect/ui-devtools"
-        ]
+        "allowedExperimentalApis": ["@effect/ui", "@effect/ui-kit", "@effect/ui-devtools"]
       }
     ]
   }
