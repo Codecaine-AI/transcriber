@@ -1,0 +1,8 @@
+{
+  "lane": "effect",
+  "exclude": ["Hub/viewer", "scripts/archive"],
+  "reason": {
+    "Hub/viewer": "The hub viewer's browser page (plain JS, no React), served as static files; UI code is out of the Effect half of batch 1.3",
+    "scripts/archive": "The Python transcript archive and its local viewer page (plain browser JS); not TypeScript and not part of the Effect port"
+  }
+}
