@@ -11,7 +11,9 @@
     "Server/src",
     "Server/scripts",
     "Hub/src",
+    "Hub/deploy",
     "Client/hub-sync/src",
     "Client/hub-sync/scripts"
-  ]
+  ],
+  "exclude": ["Hub/deploy/live-check.ts", "Hub/deploy/viewer-check.ts", "Server/scripts/dev.ts"]
 }

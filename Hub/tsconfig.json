@@ -1,16 +1,11 @@
 {
   "extends": "../preset/tsconfig.base.json",
   "compilerOptions": {
-    "types": [
-      "bun"
-    ],
+    "types": ["bun"],
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": [
-    "src/**/*.ts",
-    "deploy/**/*.ts"
-  ]
+  "include": ["src/**/*.ts", "deploy/**/*.ts"]
 }
