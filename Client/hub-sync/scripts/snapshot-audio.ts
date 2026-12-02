@@ -191,5 +191,14 @@ const program = Effect.gen(function* () {
 
 // The script's one runner: exit 0 when every row with audio is confirmed, else 1.
 BunRuntime.runMain(
-  program.pipe(Effect.flatMap((code) => Effect.sync(() => (process.exitCode = code)))),
+  program.pipe(
+    Effect.flatMap((code) => Effect.sync(() => (process.exitCode = code))),
+    // A failure before the rows (no --import, an unreadable manifest) is reported on stderr.
+    Effect.tapCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.void
+        : Effect.sync(() => process.stderr.write(`${Cause.pretty(cause)}\n`)),
+    ),
+  ),
+  { disableErrorReporting: true },
 );
