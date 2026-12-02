@@ -1,10 +1,11 @@
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { Schema } from "effect"
 
 /** "auth" and "rejected" are permanent for the request; "failed", "timeout", and "empty" are retryable. */
-export type DeepgramFailureKind =
-  "missingKey" | "offline" | "auth" | "rejected" | "timeout" | "failed" | "empty" | "cancelled";
+export const DeepgramFailureKind = Schema.Literals(["missingKey", "offline", "auth", "rejected", "timeout", "failed", "empty", "cancelled"])
+export type DeepgramFailureKind = typeof DeepgramFailureKind.Type
 
 export class DeepgramError extends Error {
   constructor(
@@ -16,19 +17,21 @@ export class DeepgramError extends Error {
   }
 }
 
-export interface DeepgramOptions {
-  apiKey: string;
-  language: string;
-  keyterms: string[];
-}
+export const DeepgramOptions = Schema.Struct({
+  apiKey: Schema.mutableKey(Schema.String),
+  language: Schema.mutableKey(Schema.String),
+  keyterms: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String)))
+})
+export type DeepgramOptions = typeof DeepgramOptions.Type
 
-export interface DeepgramTranscript {
-  text: string;
-  language: string;
-  audioSeconds: number;
-  processingSeconds: number;
-  modelID: "nova-3";
-}
+export const DeepgramTranscript = Schema.Struct({
+  text: Schema.mutableKey(Schema.String),
+  language: Schema.mutableKey(Schema.String),
+  audioSeconds: Schema.mutableKey(Schema.Number),
+  processingSeconds: Schema.mutableKey(Schema.Number),
+  modelID: Schema.mutableKey(Schema.Literal("nova-3"))
+})
+export type DeepgramTranscript = typeof DeepgramTranscript.Type
 
 const HOST = "api.deepgram.com";
 const MAX_KEYTERMS = 100;
@@ -46,6 +49,7 @@ function unquote(value: string) {
 const ENV_FILE = join(homedir(), ".config", "codecaine", "env");
 let cachedKey: { stamp: string; key: string | undefined } | undefined;
 
+// TODO(port:A-FN): deepgramApiKey: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /** process.env.DEEPGRAM_API_KEY wins; otherwise read ~/.config/codecaine/env. The parsed key stays in memory until the file's size or modification time changes, so key rotation still applies to the next take. Returns undefined when absent. */
 export async function deepgramApiKey(): Promise<string | undefined> {
   const environment = process.env.DEEPGRAM_API_KEY?.trim();
@@ -116,6 +120,7 @@ function isAbort(error: unknown) {
   );
 }
 
+// TODO(port:A-FN): classifyConnectFailure: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function classifyConnectFailure(apiKey: string): Promise<DeepgramError> {
   try {
     const response = await fetch(`https://${HOST}/v1/projects`, {
@@ -144,23 +149,22 @@ function float32ToLinear16(data: Uint8Array) {
   return output;
 }
 
-interface ResultsMessage {
-  type: "Results";
-  is_final?: boolean;
-  duration?: number;
-  channel?: {
-    alternatives?: { transcript?: unknown }[];
-    detected_language?: unknown;
-    languages?: unknown[];
-  };
-}
+const ResultsMessage = Schema.Struct({
+  type: Schema.mutableKey(Schema.Literal("Results")),
+  is_final: Schema.mutableKey(Schema.optionalKey(Schema.Boolean)),
+  duration: Schema.mutableKey(Schema.optionalKey(Schema.Number)),
+  channel: Schema.mutableKey(Schema.optionalKey(Schema.Struct({ alternatives: Schema.mutableKey(Schema.optionalKey(Schema.mutable(Schema.Array(Schema.Struct({ transcript: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)) }))))), detected_language: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)), languages: Schema.mutableKey(Schema.optionalKey(Schema.mutable(Schema.Array(Schema.Unknown)))) })))
+})
+type ResultsMessage = typeof ResultsMessage.Type
 
-interface MetadataMessage {
-  type: "Metadata";
-  duration?: number;
-}
+const MetadataMessage = Schema.Struct({
+  type: Schema.mutableKey(Schema.Literal("Metadata")),
+  duration: Schema.mutableKey(Schema.optionalKey(Schema.Number))
+})
+type MetadataMessage = typeof MetadataMessage.Type
 
-type LiveMessage = ResultsMessage | MetadataMessage | { type: "Error"; description?: unknown };
+const LiveMessage = Schema.Union([ResultsMessage, MetadataMessage, Schema.Struct({ type: Schema.mutableKey(Schema.Literal("Error")), description: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)) })])
+type LiveMessage = typeof LiveMessage.Type
 
 type BunWebSocket = new (url: string, options: Bun.WebSocketOptions) => WebSocket;
 
@@ -228,6 +232,7 @@ export class DeepgramLiveSession {
     this.fail(new DeepgramError("cancelled", "Deepgram transcription cancelled."));
   }
 
+  // TODO(port:A-CALLBACK): DeepgramLiveSession.complete: convertible: no await or throw in try, no runner in reach, no returned Promise
   private async complete(timeoutSeconds: number): Promise<DeepgramTranscript> {
     const start = performance.now();
     if (this.stopped && this.failure) throw this.failure;
@@ -410,16 +415,13 @@ function uploadableWAV(file: Uint8Array<ArrayBuffer>): {
   return { body: file };
 }
 
-interface PrerecordedResponse {
-  metadata?: { duration?: unknown };
-  results?: {
-    channels?: {
-      alternatives?: { transcript?: unknown }[];
-      detected_language?: unknown;
-    }[];
-  };
-}
+const PrerecordedResponse = Schema.Struct({
+  metadata: Schema.mutableKey(Schema.optionalKey(Schema.Struct({ duration: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)) }))),
+  results: Schema.mutableKey(Schema.optionalKey(Schema.Struct({ channels: Schema.mutableKey(Schema.optionalKey(Schema.mutable(Schema.Array(Schema.Struct({ alternatives: Schema.mutableKey(Schema.optionalKey(Schema.mutable(Schema.Array(Schema.Struct({ transcript: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)) }))))), detected_language: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)) }))))) })))
+})
+type PrerecordedResponse = typeof PrerecordedResponse.Type
 
+// TODO(port:A-FN): transcribeFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /** Prerecorded fallback: POST the WAV file at `wavPath` to https://api.deepgram.com/v1/listen. `timeoutSeconds` grows with the upload size. */
 export async function transcribeFile(
   wavPath: string,

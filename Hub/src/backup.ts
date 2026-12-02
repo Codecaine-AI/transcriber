@@ -90,13 +90,18 @@ const SUPERSEDED = "superseded";
 const SUPERSEDED_MANIFEST = /^transcripts-\d{4}-\d{2}-\d{2}\.json\.\d{8}T\d{6}Z$/;
 
 /// A real calendar date, YYYY-MM-DD.
+// TODO(port:S-STRUCT) Day stays a TypeScript type: it intersects `string`, which is not a struct of this file.
 type Day = string & { readonly __brand: "Day" };
 type Table = (typeof TABLES)[number];
+// TODO(port:S-ALIAS) Counts stays a TypeScript type: it uses Table, which stays a TypeScript type.
 type Counts = Record<Table, number>;
+// TODO(port:S-STRUCT) FileEntry stays a TypeScript type: it uses the imported type Sha256.
 type FileEntry = { name: string; sha256: Sha256; bytes: number };
+// TODO(port:S-STRUCT) Jsonl stays a TypeScript type: it intersects `FileEntry`, which is not a struct of this file.
 type Jsonl = FileEntry & { lines: number };
 /// A manifest that cp2 wrote has devices in counts, a jsonl and a rest entry, and the snapshot's
 /// text hash. Older ones have none of them.
+// TODO(port:S-STRUCT) Manifest stays a TypeScript type: it uses the imported type Sha256.
 type Manifest = {
   name: string;
   sha256: Sha256;
@@ -197,10 +202,12 @@ function checkKeywordIndex(path: string) {
   }
 }
 
+// TODO(port:A-FN): readManifest: convertible: no await or throw in try, no runner in reach, no returned Promise
 const readManifest = async (relative: string) =>
   JSON.parse(new TextDecoder().decode(await share.read(relative))) as Manifest;
 
 /// Every manifest on the share, oldest day first.
+// TODO(port:A-FN): manifests: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function manifests(): Promise<{ day: string; manifest: Manifest }[]> {
   const out = [];
   for (const day of daysOf(await share.list("db"), MANIFEST).sort())
@@ -220,6 +227,7 @@ function highest(all: { manifest: Manifest }[]): Partial<Counts> {
 }
 
 /// Every manifest that a copy moved to db/superseded. Its counts stay on record.
+// TODO(port:A-FN): supersededManifests: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function supersededManifests(): Promise<{ manifest: Manifest }[]> {
   const out = [];
   for (const name of (await share.list(`db/${SUPERSEDED}`)).sort())
@@ -298,6 +306,7 @@ function supersedeLocal(path: string, stamp: string): string {
 
 /// Move the share file at a db/ path, whose SHA-256 is sha, to db/superseded, and read it back
 /// there. Share.move never replaces a file.
+// TODO(port:A-FN): supersedeOnShare: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function supersedeOnShare(relative: string, sha: Sha256, stamp: string): Promise<string> {
   const to = `db/${SUPERSEDED}/${basename(relative)}.${stamp}`;
   await share.move(relative, to);
@@ -306,6 +315,7 @@ async function supersedeOnShare(relative: string, sha: Sha256, stamp: string): P
   return to;
 }
 
+// TODO(port:A-FN): backup: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function backup(day: Day) {
   mkdirSync(localDir, { recursive: true, mode: 0o700 });
   chmodSync(localDir, 0o700);
@@ -317,6 +327,7 @@ async function backup(day: Day) {
   }
 }
 
+// TODO(port:A-FN): copy: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function copy(day: Day) {
   const name = `transcripts-${day}.sqlite`;
   const jsonlName = `transcripts-${day}.jsonl.gz`;
@@ -453,6 +464,7 @@ async function copy(day: Day) {
 }
 
 /// Restore one day's copy, or without a day the newest copy, and check it.
+// TODO(port:A-FN): restoreCheck: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function restoreCheck(only?: Day) {
   const day =
     only ??
@@ -523,6 +535,7 @@ async function restoreCheck(only?: Day) {
 
 /// Read a day's JSONL and rest file from the share, check them against the manifest, rebuild them
 /// into an empty database in a temp folder, and check the rebuilt counts against the manifest.
+// TODO(port:A-FN): rebuildDay: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function rebuildDay(day: string, manifest: Manifest) {
   const { jsonl, rest } = manifest;
   if (!jsonl || !rest) throw new Error(`the manifest of ${day} has no JSONL and rest file`);
@@ -568,6 +581,7 @@ async function rebuildDay(day: string, manifest: Manifest) {
 
 /// Rebuild one day's JSONL and check it against its own manifest: what hub-run runs after the
 /// copy, so a live write after the copy cannot fail it.
+// TODO(port:A-FN): jsonlDayCheck: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function jsonlDayCheck(day: Day) {
   const manifest = await readManifest(`db/transcripts-${day}.json`);
   if (!manifest.text_sha256) throw new Error(`the manifest of ${day} has no text hash`);
@@ -579,6 +593,7 @@ async function jsonlDayCheck(day: Day) {
 
 /// Rebuild the newest JSONL whose counts and text hash are the live database's. Tries each
 /// manifest with the live counts, newest first, and fails only when none matches.
+// TODO(port:A-FN): jsonlLiveCheck: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function jsonlLiveCheck() {
   // The live counts and text hash from one read transaction.
   const liveDb = new Database(dbPath, { readonly: true, strict: true });

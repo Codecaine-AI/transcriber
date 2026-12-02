@@ -69,6 +69,7 @@ function artifact(kind: AudioKind, format: AudioStreamFormat, dataBytes: number)
   };
 }
 
+// TODO(port:A-FN): writeFully: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function writeFully(file: FileHandle, data: Buffer, position: number) {
   let written = 0;
   while (written < data.length) {
@@ -78,12 +79,14 @@ async function writeFully(file: FileHandle, data: Buffer, position: number) {
   }
 }
 
+// TODO(port:A-FN): readHeader: it returns `header.subarray(0, bytesRead)`, which may be a Promise
 async function readHeader(file: FileHandle) {
   const header = Buffer.alloc(HEADER_BYTES);
   const { bytesRead } = await file.read(header, 0, HEADER_BYTES, 0);
   return header.subarray(0, bytesRead);
 }
 
+// TODO(port:A-FN): exists: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function exists(path: string) {
   try {
     const info = await lstat(path);
@@ -94,6 +97,7 @@ async function exists(path: string) {
   }
 }
 
+// TODO(port:A-FN): syncDirectory: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /** Persists directory entries: renames and creations before anything that references them. */
 export async function syncDirectory(path: string) {
   const directory = await open(
@@ -107,6 +111,7 @@ export async function syncDirectory(path: string) {
   }
 }
 
+// TODO(port:A-FN): appendStagedAudio: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * Appends one chunk after `dataBytes` already-acknowledged bytes. The header is
  * rewritten to cover the new chunk and both reach disk in one sync before the
@@ -142,6 +147,7 @@ export async function appendStagedAudio(
   if (create) await Promise.all([syncDirectory(directory), syncDirectory(dirname(directory))]);
 }
 
+// TODO(port:A-FN): readStagedAudio: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /** Reads an acknowledged chunk back so a repeated upload can be compared with it. */
 export async function readStagedAudio(
   directory: string,
@@ -163,6 +169,7 @@ export async function readStagedAudio(
   }
 }
 
+// TODO(port:A-FN): sealStagedAudio: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * Seals a completely uploaded stream: the staging file already holds a synced,
  * correct header, so this verifies it and renames it into place. Callers sync
@@ -198,6 +205,7 @@ export function sealedAudioExists(directory: string, kind: AudioKind) {
   return exists(join(directory, sealedName(kind)));
 }
 
+// TODO(port:A-FN): recoverStagedAudio: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /**
  * Recovers whatever audio of one stream reached disk, without deleting anything.
  * A sealed file (left by a seal whose metadata commit failed) is adopted; a
@@ -236,6 +244,7 @@ export async function recoverStagedAudio(
   return recovered;
 }
 
+// TODO(port:A-FN): writePrivateFiles: convertible: no await or throw in try, no runner in reach, no returned Promise
 /**
  * Atomically replaces several small private files at once: each is written,
  * synced and renamed concurrently, then one directory sync makes them durable
@@ -243,6 +252,7 @@ export async function recoverStagedAudio(
  */
 export async function writePrivateFiles(directory: string, files: [string, string][]) {
   await requireRegularDirectory(directory);
+  // TODO(port:A-CALLBACK): map callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   const results = await Promise.allSettled(
     files.map(async ([name, data]) => {
       const path = join(directory, name);

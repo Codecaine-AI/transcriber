@@ -7,6 +7,7 @@ import {
   type InferenceConfiguration,
 } from "./inference/native-inference.ts";
 
+// TODO(port:S-STRUCT) ServerConfiguration stays a TypeScript type: it uses the imported type InferenceConfiguration.
 export interface ServerConfiguration {
   host: string;
   port: number;
@@ -42,6 +43,7 @@ const expandPath = (value: string) =>
     value === "~" ? homedir() : value.startsWith("~/") ? `${homedir()}/${value.slice(2)}` : value,
   );
 
+// TODO(port:A-FN): parseConfiguration: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function parseConfiguration(
   args = process.argv.slice(2),
   environment: NodeJS.ProcessEnv = process.env,

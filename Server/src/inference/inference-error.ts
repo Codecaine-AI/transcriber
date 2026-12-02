@@ -1,5 +1,7 @@
-export type InferenceErrorCode =
-  "unavailable" | "invalidRequest" | "invalidResponse" | "timeout" | "cancelled" | "busy";
+import { Schema } from "effect"
+
+export const InferenceErrorCode = Schema.Literals(["unavailable", "invalidRequest", "invalidResponse", "timeout", "cancelled", "busy"])
+export type InferenceErrorCode = typeof InferenceErrorCode.Type
 
 export class InferenceError extends Error {
   constructor(

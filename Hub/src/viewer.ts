@@ -21,6 +21,7 @@ import { insights, type Insights } from "./insights.ts";
 import { parseRecordingId, type Sha256 } from "./record.ts";
 import { search, snippet, tokens, type RecordingFilter } from "./search.ts";
 import { ArtifactReader, type Clock } from "./share.ts";
+import { Schema } from "effect"
 
 export type ViewerConfig = {
   db: Database;
@@ -77,13 +78,14 @@ export function openViewerDb(path: string): Database {
 }
 
 /// The filters of /api/records, parsed. Each one is absent or a known value.
-type Filters = {
-  source?: "transcriber" | "wispr-flow";
-  mode?: { kind: "none" } | { kind: "value"; value: string };
-  from?: string;
-  to?: string;
-  audio?: boolean;
-};
+const Filters = Schema.Struct({
+  source: Schema.mutableKey(Schema.optionalKey(Schema.Literals(["transcriber", "wispr-flow"]))),
+  mode: Schema.mutableKey(Schema.optionalKey(Schema.Union([Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("none")) }), Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("value")), value: Schema.mutableKey(Schema.String) })]))),
+  from: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  to: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  audio: Schema.mutableKey(Schema.optionalKey(Schema.Boolean))
+})
+type Filters = typeof Filters.Type
 
 const PARAMS = new Set(["q", "source", "mode", "from", "to", "audio", "page"]);
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -164,17 +166,18 @@ function filterSql(filters: Filters): RecordingFilter {
   return { where: where.length ? where.join(" and ") : "1", args };
 }
 
-type ListRow = {
-  recording_id: string;
-  recorded_at: string | null;
-  source: string;
-  mode: string | null;
-  status: string;
-  app: string | null;
-  duration_seconds: number | null;
-  has_audio: number;
-  text: string | null;
-};
+const ListRow = Schema.Struct({
+  recording_id: Schema.mutableKey(Schema.String),
+  recorded_at: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  source: Schema.mutableKey(Schema.String),
+  mode: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  status: Schema.mutableKey(Schema.String),
+  app: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  duration_seconds: Schema.mutableKey(Schema.NullOr(Schema.Number)),
+  has_audio: Schema.mutableKey(Schema.Number),
+  text: Schema.mutableKey(Schema.NullOr(Schema.String))
+})
+type ListRow = typeof ListRow.Type
 
 /// The columns of one list row. text is the newest cleanup, or the newest raw text without one.
 const LIST_COLUMNS =
@@ -194,8 +197,8 @@ function listItem({ text, has_audio, ...row }: ListRow) {
 }
 
 /// The parts of a Range header that this server serves: one range of bytes.
-type Range =
-  { kind: "full" } | { kind: "part"; start: number; end: number } | { kind: "unsatisfiable" };
+const Range = Schema.Union([Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("full")) }), Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("part")), start: Schema.mutableKey(Schema.Number), end: Schema.mutableKey(Schema.Number) }), Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("unsatisfiable")) })])
+type Range = typeof Range.Type
 
 /// One range "bytes=a-b", "bytes=a-" or "bytes=-n". Any other header (several ranges, another
 /// unit, bad syntax) is ignored, as RFC 9110 allows, and the whole file is sent.
@@ -316,6 +319,7 @@ export function createViewer(config: ViewerConfig) {
     return json({ recording, transcriptions, cleanups, audio, device });
   }
 
+  // TODO(port:A-CALLBACK): audio: convertible: no await or throw in try, no runner in reach, no returned Promise
   async function audio(req: Request, sha: Sha256) {
     const row = db
       .query<{ n: number }, [string]>("select 1 as n from audio where sha256 = ?")
@@ -347,6 +351,7 @@ export function createViewer(config: ViewerConfig) {
     return new Response(reader.stream(artifact, start, end), { status, headers });
   }
 
+  // TODO(port:A-CALLBACK): insightsRoute: it returns `json({ computed_at: new Date(cached.at).toISO...`, which may be a Promise
   async function insightsRoute() {
     const now = clock().getTime();
     if (!cached || now - cached.at > INSIGHTS_TTL_MS || now < cached.at) {
@@ -360,6 +365,7 @@ export function createViewer(config: ViewerConfig) {
 
   /// A small regular file opened with READ_FLAGS, or null when there is none. It never follows a
   /// link and never waits on a FIFO. The caller closes the handle.
+  // TODO(port:A-CALLBACK): openSmallFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async function openSmallFile(path: string, max: number, refuse: () => HttpError) {
     let file: FileHandle;
     try {
@@ -372,6 +378,7 @@ export function createViewer(config: ViewerConfig) {
       }
       throw error;
     }
+    // TODO(port:A-CALLBACK): catch callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     const info = await file.stat().catch(async (error: unknown) => {
       await file.close();
       throw error;
@@ -383,6 +390,7 @@ export function createViewer(config: ViewerConfig) {
     return { file, info };
   }
 
+  // TODO(port:A-CALLBACK): nas: it returns `json({ available: false, reason: "not_yet", m...`, which may be a Promise
   async function nas() {
     const refuse = () =>
       new HttpError(500, "bad_status_file", "nas-status.json is not a small regular file");
@@ -402,6 +410,7 @@ export function createViewer(config: ViewerConfig) {
     }
   }
 
+  // TODO(port:A-CALLBACK): staticFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async function staticFile(pathname: string) {
     const entry = STATIC.get(pathname);
     if (!entry) return null;
@@ -432,6 +441,7 @@ export function createViewer(config: ViewerConfig) {
 
   /// The route of a request. It names the route in at before it runs it, so the log line of a
   /// failed request names the route too.
+  // TODO(port:A-CALLBACK): route: it returns `json({ error: "method" }, 405, { Allow: "GET,...`, which may be a Promise
   async function route(req: Request, url: URL, at: { name: string }): Promise<Response> {
     const { pathname } = url;
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -467,6 +477,7 @@ export function createViewer(config: ViewerConfig) {
     return json({ error: "not_found" }, 404);
   }
 
+  // TODO(port:A-CALLBACK): fetch: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async function fetch(req: Request): Promise<Response> {
     const at = { name: "other" };
     let res: Response;

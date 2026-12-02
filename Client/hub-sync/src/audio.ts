@@ -6,20 +6,28 @@ import { createHash } from "node:crypto";
 import { open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Sha256 } from "../../../Hub/src/record.ts";
+import { Schema } from "effect"
 
-export type WavLayout = {
-  channels: number;
-  sampleRate: number;
-  blockAlign: number; // bytes per frame, all channels
-  dataOffset: number;
-  dataBytes: number;
-};
+export const WavLayout = Schema.Struct({
+  channels: Schema.mutableKey(Schema.Number),
+  sampleRate: Schema.mutableKey(Schema.Number),
+  blockAlign: Schema.mutableKey(Schema.Number),
+  dataOffset: Schema.mutableKey(Schema.Number),
+  dataBytes: Schema.mutableKey(Schema.Number)
+})
+export type WavLayout = typeof WavLayout.Type
 
 /// differing: extra channels that are neither a copy of channel 0 nor silent. Empty: the mono FLAC
 /// keeps all of the audio. silent: extra channels whose sample bytes are all zero.
-export type ChannelResult = { channels: number; differing: number[]; silent: number[] };
+export const ChannelResult = Schema.Struct({
+  channels: Schema.mutableKey(Schema.Number),
+  differing: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number))),
+  silent: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.Number)))
+})
+export type ChannelResult = typeof ChannelResult.Type
 
 /// What one streaming pass over the WAV learns: its layout, its SHA-256 and its channel result.
+// TODO(port:S-STRUCT) WavScan stays a TypeScript type: it uses the imported type Sha256.
 export type WavScan = { layout: WavLayout; sha256: Sha256; bytes: number; channels: ChannelResult };
 
 const HEADER_READ = 64 * 1024;
@@ -52,6 +60,7 @@ export function parseWavHeader(head: Uint8Array): WavLayout {
 
 /// One pass over the file: hash every byte, and compare each extra channel with channel 0 byte for
 /// byte, frame by frame. Stops comparing once every extra channel is known to differ and to hold sound.
+// TODO(port:A-FN): scanWav: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function scanWav(path: string): Promise<WavScan> {
   const file = await open(path, "r");
   try {
@@ -121,6 +130,7 @@ const SHORT_BLOCK = 192;
 
 /// Convert the WAV to a mono FLAC (channel 0, same rate, 24-bit for a float source) in tempDir.
 /// frames: the WAV's frame count, which picks the block size.
+// TODO(port:A-FN): monoFlac: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function monoFlac(wav: string, tempDir: string, frames: number): Promise<Uint8Array> {
   const out = join(tempDir, "take.flac");
   const format = frames < DEFAULT_BLOCK ? `flac#${SHORT_BLOCK}` : "flac";

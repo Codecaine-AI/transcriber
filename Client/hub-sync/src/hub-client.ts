@@ -5,21 +5,19 @@
 import { createHash, X509Certificate } from "node:crypto";
 import { checkServerIdentity, type PeerCertificate } from "node:tls";
 import type { Held, RecordPost } from "../../../Hub/src/record.ts";
+import { Schema } from "effect"
 
-export type HubTarget = {
-  addresses: string[]; // base URLs in the order to try, such as https://10.10.20.129:8797
-  ca: string; // PEM of the hub certificate
-  pin: string; // sha256/<base64 SHA-256 of the SPKI DER>
-  token: string;
-};
+export const HubTarget = Schema.Struct({
+  addresses: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
+  ca: Schema.mutableKey(Schema.String),
+  pin: Schema.mutableKey(Schema.String),
+  token: Schema.mutableKey(Schema.String)
+})
+export type HubTarget = typeof HubTarget.Type
 
 /// Why a run stops early. The records it did not reach wait for the next run.
-export type Stop =
-  | { kind: "unreachable"; detail: string }
-  | { kind: "pin_refused"; detail: string }
-  | { kind: "nas_window"; retryAfter: string | null }
-  | { kind: "share_unavailable" }
-  | { kind: "unauthorized"; detail: string };
+export const Stop = Schema.Union([Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("unreachable")), detail: Schema.mutableKey(Schema.String) }), Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("pin_refused")), detail: Schema.mutableKey(Schema.String) }), Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("nas_window")), retryAfter: Schema.mutableKey(Schema.NullOr(Schema.String)) }), Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("share_unavailable")) }), Schema.Struct({ kind: Schema.mutableKey(Schema.Literal("unauthorized")), detail: Schema.mutableKey(Schema.String) })])
+export type Stop = typeof Stop.Type
 
 export class StopRun extends Error {
   constructor(readonly stop: Stop) {
@@ -95,6 +93,7 @@ export class HubClient {
 
   /// Find the first address whose /healthz answers over a pinned handshake. Throws StopRun when
   /// none does: pin_refused when an address answered with another key, else unreachable.
+  // TODO(port:A-CALLBACK): connect: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async connect(timeoutMs = 5000): Promise<string> {
     const failures: string[] = [];
     let refused = false;
@@ -137,6 +136,7 @@ export class HubClient {
 
   /// POST JSON. A lost connection retries connect() once, then stops the run. A 503, a refused
   /// pin or a refused token stops the run. Another error reply throws RecordRefused.
+  // TODO(port:A-CALLBACK): request: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async request(path: string, body: unknown, timeoutMs: number): Promise<unknown> {
     const json = JSON.stringify(body);
     for (let attempt = 0; ; attempt++) {

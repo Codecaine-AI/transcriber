@@ -1,6 +1,7 @@
 import type { VerifiedTextRepair } from "../api.ts";
 import { ServiceError } from "../errors.ts";
 
+// TODO(port:S-STRUCT) Evaluation stays a TypeScript type: it uses the imported type VerifiedTextRepair.
 interface Evaluation {
   rejectionReason?: string;
   verifiedRepairs: VerifiedTextRepair[];

@@ -6,8 +6,10 @@ import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { NS, stamp, uuid5 } from "../../../Hub/src/ids.ts";
 import { parseSha, sha256Hex, type RecordPost, type Sha256 } from "../../../Hub/src/record.ts";
+import { Schema } from "effect"
 
-type Obj = Record<string, unknown>;
+const Obj = Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))
+type Obj = typeof Obj.Type
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const o = (v: unknown): Obj => (isObj(v) ? v : {});
 
@@ -34,11 +36,14 @@ const strOr = (from: Obj, key: string, fallback: string) => strOrNull(from, key)
 
 /// The WAV the record's audio comes from, as metadata.json lists it: the "original-audio" artifact
 /// of a Transcriber record (not its "audio" inference WAV), the "audio" artifact of a Wispr Flow one.
+// TODO(port:S-STRUCT) SourceWav stays a TypeScript type: it uses the imported type Sha256.
 export type SourceWav = { path: string; sha256: Sha256; bytes: number | null };
 
+// TODO(port:S-STRUCT) TextSha256 stays a TypeScript type: it uses the imported type Sha256.
 export type TextSha256 = { raw: Sha256 | null; clean: Sha256 | null };
 
 /// One archive record: the post body without its audio, and what the confirm must hold.
+// TODO(port:S-STRUCT) ArchiveRecord stays a TypeScript type: it uses the generic type `Omit<RecordPost, "audio">`.
 export type ArchiveRecord = {
   dir: string;
   recordingId: string; // lowercase
@@ -59,6 +64,7 @@ export function sourceOf(dir: string): Source {
 }
 
 /// The record folders of every source, by path. A missing source folder holds no records.
+// TODO(port:A-FN): recordDirs: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function recordDirs(archiveRoot: string): Promise<string[]> {
   const out: string[] = [];
   for (const source of SOURCES) {
@@ -87,6 +93,7 @@ export function wisprRecordingId(sourceId: string): string {
 }
 
 /// The recording ID and stamped time of a record, from metadata.json only.
+// TODO(port:A-FN): readHead: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function readHead(
   dir: string,
 ): Promise<{ recordingId: string; recordedAt: string | null }> {
@@ -118,22 +125,24 @@ export const textShas = (post: Omit<RecordPost, "audio">): TextSha256 => ({
   clean: post.cleanup ? sha256Hex(post.cleanup.text) : null,
 });
 
+// TODO(port:A-FN): readRecord: it returns `sourceOf(dir) === "wispr-flow" ? readWispr(di...`, which may be a Promise
 export async function readRecord(dir: string): Promise<ArchiveRecord> {
   return sourceOf(dir) === "wispr-flow" ? readWispr(dir) : readTranscriber(dir);
 }
 
 /// The fields of one Wispr Flow take, from an archive folder or a flow.sqlite History row.
-export type WisprFields = {
-  recordingId: string;
-  timestamp: string | null;
-  status: string | null;
-  durationSeconds: number | null;
-  app: string | null;
-  language: string | null;
-  detectedLanguage: string | null;
-  raw: string;
-  clean: string;
-};
+export const WisprFields = Schema.Struct({
+  recordingId: Schema.mutableKey(Schema.String),
+  timestamp: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  status: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  durationSeconds: Schema.mutableKey(Schema.NullOr(Schema.Number)),
+  app: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  language: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  detectedLanguage: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  raw: Schema.mutableKey(Schema.String),
+  clean: Schema.mutableKey(Schema.String)
+})
+export type WisprFields = typeof WisprFields.Type
 
 /// importer.py wispr_rows: device the MacBook, provider and engine "Wispr Flow", model "unknown".
 /// A missing timestamp goes as "", which the hub stamps to null, as the importer stores it.
@@ -188,6 +197,7 @@ export function wisprRowTexts(v: Record<string, unknown>): { raw: string; clean:
   return { raw: text("asrText"), clean: text(key) };
 }
 
+// TODO(port:A-FN): readWispr: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function readWispr(dir: string): Promise<ArchiveRecord> {
   const m = o(JSON.parse(await readFile(join(dir, "metadata.json"), "utf8")));
   const head = await readHead(dir);
@@ -212,6 +222,7 @@ async function readWispr(dir: string): Promise<ArchiveRecord> {
   };
 }
 
+// TODO(port:A-FN): readTranscriber: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function readTranscriber(dir: string): Promise<ArchiveRecord> {
   const m = o(JSON.parse(await readFile(join(dir, "metadata.json"), "utf8")));
   const head = await readHead(dir);

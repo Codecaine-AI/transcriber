@@ -37,7 +37,9 @@ const isNonnegativeInteger = (value: unknown): value is number =>
   Number.isSafeInteger(value) && Number(value) >= 0;
 const positiveInteger = (value: unknown): value is number =>
   isNonnegativeInteger(value) && value > 0;
+// TODO(port:S-ALIAS) JSONValue stays a TypeScript type: it refers to itself, and a recursive Schema needs Schema.suspend.
 type JSONValue = null | boolean | number | string | JSONValue[] | JSONObject;
+// TODO(port:S-STRUCT) JSONObject stays a TypeScript type: it uses JSONValue, which stays a TypeScript type.
 type JSONObject = { [key: string]: JSONValue };
 const object = (value: unknown): value is JSONObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -395,6 +397,7 @@ type ImportContext = {
   publish(record: GenerationRecord): void;
   requireDiskSpace(): Promise<void>;
 };
+// TODO(port:S-STRUCT) ImportStage stays a TypeScript type: it uses the imported type WisprFlowImportRequest.
 type ImportStage = {
   request: WisprFlowImportRequest;
   directory: string;
@@ -402,6 +405,7 @@ type ImportStage = {
   touchedAt: number;
 };
 
+// TODO(port:A-FN): exists: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function exists(path: string) {
   try {
     await lstat(path);
@@ -411,6 +415,7 @@ async function exists(path: string) {
     throw error;
   }
 }
+// TODO(port:A-FN): syncDirectory: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function syncDirectory(path: string) {
   const directory = await open(
     path,
@@ -437,6 +442,7 @@ export class WisprFlowImports {
     this.transactionsRoot = join(this.root, "transactions");
   }
 
+  // TODO(port:A-CALLBACK): WisprFlowImports.initialize: convertible: no await or throw in try, no runner in reach, no returned Promise
   async initialize() {
     for (const root of [
       join(this.context.dataDirectory, "imports"),
@@ -509,6 +515,7 @@ export class WisprFlowImports {
     return { knownSourceIDs: request.sourceIDs.filter((id) => this.index.has(id.toLowerCase())) };
   }
 
+  // TODO(port:A-CALLBACK): WisprFlowImports.beginWisprFlowImport: it uses `expireImportStages` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async beginWisprFlowImport(request: WisprFlowImportRequest) {
     await this.expireImportStages();
     if (this.stages.size >= 16)
@@ -577,6 +584,7 @@ export class WisprFlowImports {
     return { id };
   }
 
+  // TODO(port:A-CALLBACK): WisprFlowImports.uploadWisprFlowArtifact: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async uploadWisprFlowArtifact(id: string, filename: WisprFlowArtifactName, input: Uint8Array) {
     const stage = this.stage(id),
       manifest = stage.request.artifacts.find((item) => item.filename === filename),
@@ -669,6 +677,7 @@ export class WisprFlowImports {
     return { filename, byteCount: data.length };
   }
 
+  // TODO(port:A-CALLBACK): WisprFlowImports.completeWisprFlowImport: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async completeWisprFlowImport(id: string): Promise<WisprFlowImportResult> {
     const stage = this.stage(id),
       request = stage.request;
@@ -867,6 +876,7 @@ export class WisprFlowImports {
     };
   }
 
+  // TODO(port:A-CALLBACK): WisprFlowImports.cancelWisprFlowImport: convertible: no await or throw in try, no runner in reach, no returned Promise
   async cancelWisprFlowImport(id: string) {
     const key = id.toUpperCase(),
       stage = this.stages.get(key);
@@ -874,10 +884,12 @@ export class WisprFlowImports {
     await rm(stage.directory, { recursive: true, force: true });
     this.stages.delete(key);
   }
+  // TODO(port:A-CALLBACK): WisprFlowImports.expireImportStages: it uses `cancelWisprFlowImport` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async expireImportStages() {
     for (const [id, stage] of this.stages)
       if (stage.touchedAt < Date.now() - 900_000) await this.cancelWisprFlowImport(id);
   }
+  // TODO(port:A-CALLBACK): WisprFlowImports.archiveWisprFlowDictionary: convertible: no await or throw in try, no runner in reach, no returned Promise
   async archiveWisprFlowDictionary(input: Uint8Array) {
     const data = Buffer.from(input);
     let document: unknown;
@@ -926,6 +938,7 @@ export class WisprFlowImports {
   private names(hashes: Record<string, string>) {
     return artifactNames.filter((name) => hashes[name] !== undefined).sort();
   }
+  // TODO(port:A-CALLBACK): WisprFlowImports.writeRecord: convertible: no await or throw in try, no runner in reach, no returned Promise
   private async writeRecord(directory: string, record: GenerationRecord) {
     const metadata = Buffer.from(JSON.stringify(record));
     if (metadata.length > maximumMetadataBytes)
@@ -937,6 +950,7 @@ export class WisprFlowImports {
     await atomicPrivateWrite(join(directory, "transcript.txt"), Buffer.from(record.finalText));
     await atomicPrivateWrite(join(directory, "metadata.json"), metadata);
   }
+  // TODO(port:A-CALLBACK): WisprFlowImports.replaceDirectory: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async replaceDirectory(recordID: string, stageID: string, directory: string) {
     const journal = join(this.transactionsRoot, `${stageID}.json`),
       backup = join(this.transactionsRoot, `${stageID}.backup`),

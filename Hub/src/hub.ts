@@ -23,6 +23,7 @@ import { search } from "./search.ts";
 import { assertWindowOpen, Share, type Clock } from "./share.ts";
 import { assertWritable, confirmFor, recordingOwner, storedHashes, writeRows } from "./store.ts";
 import { deviceFor, readTokens } from "./tokens.ts";
+import { Schema } from "effect"
 
 export type HubConfig = {
   db: Database;
@@ -34,14 +35,16 @@ export type HubConfig = {
   log?: (line: string) => void;
 };
 
-export type LogLine = {
-  time: string;
-  route: string;
-  device_id: string | null;
-  status: number;
-  recording_id: string | null;
-};
+export const LogLine = Schema.Struct({
+  time: Schema.mutableKey(Schema.String),
+  route: Schema.mutableKey(Schema.String),
+  device_id: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  status: Schema.mutableKey(Schema.Number),
+  recording_id: Schema.mutableKey(Schema.NullOr(Schema.String))
+})
+export type LogLine = typeof LogLine.Type
 
+// TODO(port:S-STRUCT) Context stays a TypeScript type: it uses the imported type DeviceId.
 type Context = { device: DeviceId | null; recording: string | null };
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -61,6 +64,7 @@ export function createHub(config: HubConfig) {
   function recordSync(time: Date) {
     const path = config.syncStatePath;
     if (!path) return;
+    // TODO(port:A-CALLBACK): then callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
     syncWrites = syncWrites.then(async () => {
       const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
       try {
@@ -83,11 +87,13 @@ export function createHub(config: HubConfig) {
     });
   }
 
+  // TODO(port:A-CALLBACK): authenticate: convertible: no await or throw in try, no runner in reach, no returned Promise
   const authenticate = async (req: Request, ctx: Context) => {
     ctx.device = deviceFor(await readTokens(config.tokensPath), req.headers.get("authorization"));
     return ctx.device;
   };
 
+  // TODO(port:A-CALLBACK): body: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   const body = async (req: Request) => {
     try {
       return (await req.json()) as unknown;
@@ -103,6 +109,7 @@ export function createHub(config: HubConfig) {
     return owner;
   };
 
+  // TODO(port:A-CALLBACK): postRecord: it returns `json(confirmFor(db, rows))`, which may be a Promise
   async function postRecord(req: Request, ctx: Context) {
     const device = await authenticate(req, ctx);
     assertWindowOpen(clock());
@@ -115,6 +122,7 @@ export function createHub(config: HubConfig) {
     return json(confirmFor(db, rows));
   }
 
+  // TODO(port:A-CALLBACK): reconfirm: it returns `json({ ok: false, mismatches: [{ field: "reco...`, which may be a Promise
   async function reconfirm(req: Request, ctx: Context, rawId: string) {
     const device = await authenticate(req, ctx);
     assertWindowOpen(clock());
@@ -158,6 +166,7 @@ export function createHub(config: HubConfig) {
     return json(mismatches.length ? { ok: false, mismatches } : { ok: true });
   }
 
+  // TODO(port:A-CALLBACK): searchRoute: it returns `json({ results: search(db, q) })`, which may be a Promise
   async function searchRoute(req: Request, ctx: Context, url: URL) {
     await authenticate(req, ctx);
     const q = url.searchParams.get("q")?.trim() ?? "";
@@ -165,6 +174,7 @@ export function createHub(config: HubConfig) {
     return json({ results: search(db, q) });
   }
 
+  // TODO(port:A-CALLBACK): route: it uses `searchRoute` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async function route(req: Request, url: URL, ctx: Context): Promise<[string, Response]> {
     const { pathname } = url;
     if (pathname === "/healthz")
@@ -182,6 +192,7 @@ export function createHub(config: HubConfig) {
     return ["other", json({ error: "not_found" }, 404)];
   }
 
+  // TODO(port:A-CALLBACK): fetch: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async function fetch(req: Request): Promise<Response> {
     const ctx: Context = { device: null, recording: null };
     const url = new URL(req.url);

@@ -25,6 +25,7 @@ export function openStore(path: string): Database {
   return db;
 }
 
+// TODO(port:S-STRUCT) Owner stays a TypeScript type: it uses the imported type DeviceId.
 export type Owner = { device_id: DeviceId; audio_sha256: Sha256 | null };
 
 export function recordingOwner(db: Database, id: RecordingId): Owner | null {
@@ -176,6 +177,7 @@ export function confirmFor(db: Database, rows: Rows): Confirm {
   };
 }
 
+// TODO(port:S-STRUCT) Stored stays a TypeScript type: it uses the imported type Sha256.
 export type Stored = {
   audio_sha256: Sha256 | null;
   source_sha256: Sha256 | null;

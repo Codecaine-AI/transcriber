@@ -44,6 +44,7 @@ import { lstat, mkdir, open, readdir, rename, rm, stat, writeFile } from "node:f
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { SHARE_MARKER, windowWait } from "./share.ts";
+import { Schema } from "effect"
 
 const home = homedir();
 const env = (name: string, fallback: string) => process.env[name] || fallback;
@@ -56,6 +57,7 @@ const manifestDir = env("HUB_NAS_MANIFESTS", join(shareRoot, "db"));
 
 const TABLES = ["recordings", "transcriptions", "cleanups", "audio", "devices"] as const;
 type Table = (typeof TABLES)[number];
+// TODO(port:S-ALIAS) Counts stays a TypeScript type: it uses Table, which stays a TypeScript type.
 type Counts = Record<Table, number>;
 const MANIFEST = /^transcripts-(\d{4}-\d{2}-\d{2})\.json$/;
 const SUPERSEDED_MANIFEST = /^transcripts-(\d{4}-\d{2}-\d{2})\.json\.\d{8}T\d{6}Z$/;
@@ -69,7 +71,11 @@ const BUSY_TIMEOUT_MS = 10_000;
 const LOG_TAIL_BYTES = 8 << 20;
 const MAX_JSON_BYTES = 8 << 20;
 
-type Unavailable = { unavailable: true; reason: string };
+const Unavailable = Schema.Struct({
+  unavailable: Schema.mutableKey(Schema.Literal(true)),
+  reason: Schema.mutableKey(Schema.String)
+})
+type Unavailable = typeof Unavailable.Type
 type Maybe<T> = T | Unavailable;
 
 const unavailable = (reason: string): Unavailable => ({
@@ -94,6 +100,7 @@ function checkWindow() {
 
 /// Run a read, and turn a throw into an unavailable value with the reason. A WindowError passes
 /// through, so the job stops.
+// TODO(port:A-FN): attempt: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function attempt<T>(what: string, read: () => Promise<T> | T): Promise<Maybe<T>> {
   try {
     return await read();
@@ -108,6 +115,7 @@ const hoursSince = (ms: number) => Math.round((Date.now() - ms) / 360_000) / 10;
 
 /// Read a small regular file, never through a link and never waiting on a FIFO. For a file on the
 /// NAS, it checks the window before each file call, so no call starts after 10:57 UTC.
+// TODO(port:A-FN): readSmall: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readSmall(path: string, onNas = true): Promise<string> {
   const guard = onNas ? checkWindow : () => {};
   guard();
@@ -130,14 +138,15 @@ async function readSmall(path: string, onNas = true): Promise<string> {
 const TOTALS_WRITER =
   "DSM task 5 (root, daily 07:10 Central): find on the NAS disk, without @eaDir and #recycle";
 
-type TotalsSource = {
-  file: "status/snapshots.json";
-  writer: string;
-  generated: string | null;
-  age_hours: number | null;
+const TotalsSource = Schema.Struct({
+  file: Schema.mutableKey(Schema.Literal("status/snapshots.json")),
+  writer: Schema.mutableKey(Schema.String),
+  generated: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  age_hours: Schema.mutableKey(Schema.NullOr(Schema.Number)),
   /// How long the count took on the NAS, in seconds.
-  count_seconds: number | null;
-};
+  count_seconds: Schema.mutableKey(Schema.NullOr(Schema.Number))
+})
+type TotalsSource = typeof TotalsSource.Type
 
 /// The generated time and age of snapshots.json, and why it is not fresh (null when it is): no valid
 /// generated time, over TOTALS_MAX_HOURS old, or over 1 hour in the future. totalsOf and snapshotsOf
@@ -221,6 +230,7 @@ function totalsOf(file: Maybe<SnapshotFile>, share: string) {
 }
 
 /// Whether the transcripts share is mounted: the hub's marker is there. null when it is.
+// TODO(port:A-FN): transcriptsReady: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function transcriptsReady(): Promise<string | null> {
   checkWindow();
   try {
@@ -232,6 +242,7 @@ async function transcriptsReady(): Promise<string | null> {
 }
 
 /// Whether mount-ro.sh mounted the agents share read-only. null when it did.
+// TODO(port:A-FN): agentsReady: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function agentsReady(): Promise<string | null> {
   const error = process.env.NAS_RO_ERROR;
   if (error) return error;
@@ -256,18 +267,20 @@ function snapshotTime(name: string): number | null {
   return local - offsetMs;
 }
 
-type SnapshotFile = {
-  generated?: unknown;
-  shares?: Record<string, { api?: unknown; dirs?: unknown; totals?: unknown } | undefined>;
-};
+const SnapshotFile = Schema.Struct({
+  generated: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)),
+  shares: Schema.mutableKey(Schema.optionalKey(Schema.Record(Schema.String, Schema.mutableKey(Schema.UndefinedOr(Schema.Struct({ api: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)), dirs: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)), totals: Schema.mutableKey(Schema.optionalKey(Schema.Unknown)) }))))))
+})
+type SnapshotFile = typeof SnapshotFile.Type
 
-type Snapshots = {
-  count: number;
-  newest: string | null;
-  from: "api" | "dirs";
-  generated: string | null;
-  age_hours: number | null;
-};
+const Snapshots = Schema.Struct({
+  count: Schema.mutableKey(Schema.Number),
+  newest: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  from: Schema.mutableKey(Schema.Literals(["api", "dirs"])),
+  generated: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  age_hours: Schema.mutableKey(Schema.NullOr(Schema.Number))
+})
+type Snapshots = typeof Snapshots.Type
 
 /// The snapshots of one share from snapshots.json: its api answer first, its dirs list only when
 /// api is null. Names in dirs that are not snapshot names (desktop.ini) are left out. Unavailable
@@ -317,9 +330,11 @@ function snapshotsOf(file: Maybe<SnapshotFile>, share: string): Maybe<Snapshots>
   return { count, newest, from, generated, age_hours };
 }
 
+// TODO(port:A-FN): readSnapshotFile: it returns `attempt("status/snapshots.json on the transcr...`, which may be a Promise
 async function readSnapshotFile(): Promise<Maybe<SnapshotFile>> {
   const ready = await transcriptsReady();
   if (ready) return unavailable(ready);
+  // TODO(port:A-CALLBACK): attempt callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   return attempt("status/snapshots.json on the transcripts share cannot be read", async () => {
     checkWindow();
     const parsed: unknown = JSON.parse(await readSmall(join(shareRoot, "status/snapshots.json")));
@@ -330,6 +345,7 @@ async function readSnapshotFile(): Promise<Maybe<SnapshotFile>> {
 
 // ---- Manifests, the newest backup and the high-water alarm ------------------------------------
 
+// TODO(port:S-STRUCT) Manifest stays a TypeScript type: it uses the generic type `Partial<Counts>`.
 type Manifest = {
   name: string;
   sha256: string;
@@ -353,6 +369,7 @@ function parseManifest(text: string, where: string): Manifest {
   return m as Manifest;
 }
 
+// TODO(port:S-STRUCT) Manifests stays a TypeScript type: it uses Manifest, which stays a TypeScript type.
 type Manifests = {
   /// The manifests in db/, oldest day first.
   days: { day: string; manifest: Manifest }[];
@@ -363,6 +380,7 @@ type Manifests = {
 /// Every manifest. Any one that does not read makes the whole set unavailable, so the highest
 /// counts are never taken from part of the history.
 /// On the default path (no HUB_NAS_MANIFESTS) the transcripts share must be mounted first.
+// TODO(port:A-FN): readManifests: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function readManifests(): Promise<Manifests> {
   if (!process.env.HUB_NAS_MANIFESTS) {
     const ready = await transcriptsReady();
@@ -397,6 +415,7 @@ async function readManifests(): Promise<Manifests> {
 }
 
 /// The SHA-256 of a file, read in chunks. It stops when the NAS window starts.
+// TODO(port:A-FN): sha256File: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {
   checkWindow();
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -421,6 +440,7 @@ async function sha256File(path: string): Promise<{ sha256: string; bytes: number
 
 /// The newest database copy: its day, the manifest's SHA-256, and whether the file on the share
 /// has that SHA-256 and size.
+// TODO(port:A-FN): newestBackup: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function newestBackup(manifests: Maybe<Manifests>) {
   if (isUnavailable(manifests)) return manifests;
   const newest = manifests.days.at(-1);
@@ -528,6 +548,7 @@ function highWater(live: Maybe<DatabaseNumbers>, manifests: Maybe<Manifests>) {
 
 // ---- Database and last sync --------------------------------------------------------------------
 
+// TODO(port:S-STRUCT) DatabaseNumbers stays a TypeScript type: it uses Counts, which stays a TypeScript type.
 type DatabaseNumbers = { counts: Counts; newest_recorded_at: string | null };
 
 function databaseNumbers(): DatabaseNumbers {
@@ -555,6 +576,7 @@ function databaseNumbers(): DatabaseNumbers {
 
 /// The time of the last 200 POST /v1/records: the hub's state file, or the newest such line in the
 /// tail of hub.log while the state file does not exist yet.
+// TODO(port:A-FN): lastSync: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function lastSync() {
   const statePath = join(configDir, "last-sync.json");
   let stateError: string;
@@ -625,6 +647,7 @@ function unavailableList(value: unknown, path: string, out: { field: string; rea
   return out;
 }
 
+// TODO(port:A-FN): writeStatus: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function writeStatus(status: unknown) {
   await mkdir(dirname(statusPath), { recursive: true, mode: 0o700 });
   const temp = join(dirname(statusPath), `.nas-status.${randomBytes(6).toString("hex")}.tmp`);
@@ -637,6 +660,7 @@ async function writeStatus(status: unknown) {
   }
 }
 
+// TODO(port:A-FN): collect: it uses `readSnapshotFile` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 async function collect() {
   const started_at = new Date().toISOString();
   const database = await attempt("the database cannot be read", databaseNumbers);
@@ -680,11 +704,13 @@ const TRACE_BACKUP =
 /// The newest backup on the agents share: the newest ClickHouse backup in agent-traces/trace-db and
 /// the newest Token Gateway copy in gateway-backups, by the time in their names, which the trace
 /// job's nas:copy and nas:gateway-backups write.
+// TODO(port:A-FN): agentsBackup: it uses `agentsReady` where the rule cannot yield an Effect, and a runner must not run inside an Effect
 async function agentsBackup() {
   const why = await agentsReady().catch((error: unknown) => messageOf(error));
   if (why) return unavailable(why);
   const root = process.env.NAS_RO_MOUNT ?? "";
   /// The name whose time (the first match group) is newest.
+  // TODO(port:A-CALLBACK): newestIn: convertible: no await or throw in try, no runner in reach, no returned Promise
   const newestIn = async (folder: string, pattern: RegExp) => {
     checkWindow();
     const timed = (await readdir(join(root, folder))).flatMap((n) => {

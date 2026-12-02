@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { HubTarget } from "./hub-client.ts";
 
 /// hub and pin replace the configured addresses and pin for one run (live checks).
+// TODO(port:A-FN): loadTarget: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function loadTarget(
   configDir: string,
   override: { hub?: string; pin?: string } = {},

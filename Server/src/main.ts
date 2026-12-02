@@ -10,6 +10,7 @@ import { GenerationService, defaultProofreadingPrompt } from "./generation-servi
 import { logError, logInfo, logWarn } from "./log.ts";
 import { NativeInference } from "./inference/native-inference.ts";
 
+// TODO(port:A-FN): startServer: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function startServer(configuration: ServerConfiguration) {
   const lock = acquireDataDirectoryLock(configuration.dataDirectory);
   let service: GenerationService | undefined;
@@ -28,6 +29,7 @@ export async function startServer(configuration: ServerConfiguration) {
           "Plain HTTP on a non-loopback bind leaves tokens, audio, and transcripts unencrypted. Use a Tailscale address or an HTTPS reverse proxy.",
       });
     let closing: Promise<void> | undefined;
+    // TODO(port:A-CALLBACK): callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
     const close = () =>
       (closing ??= (async () => {
         try {

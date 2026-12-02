@@ -103,6 +103,7 @@ try {
 /// Let requests in flight finish (at most 60 s), then close the database. A second signal waits
 /// for the first shutdown.
 let stopping = false;
+// TODO(port:A-FN): stop: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function stop() {
   if (stopping) return;
   stopping = true;

@@ -28,27 +28,36 @@ import {
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip, gunzipSync, gzipSync } from "node:zlib";
+import { Schema } from "effect"
 
-type Value = string | number | null;
-type Row = Record<string, Value>;
-export type JsonlLine = {
-  recording: Row;
-  device: Row | null;
-  transcriptions: Row[];
-  cleanups: Row[];
-  audio: Row | null;
-};
+const Value = Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))
+type Value = typeof Value.Type
+const Row = Schema.Record(Schema.String, Schema.mutableKey(Value))
+type Row = typeof Row.Type
+export const JsonlLine = Schema.Struct({
+  recording: Schema.mutableKey(Row),
+  device: Schema.mutableKey(Schema.NullOr(Row)),
+  transcriptions: Schema.mutableKey(Schema.mutable(Schema.Array(Row))),
+  cleanups: Schema.mutableKey(Schema.mutable(Schema.Array(Row))),
+  audio: Schema.mutableKey(Schema.NullOr(Row))
+})
+export type JsonlLine = typeof JsonlLine.Type
 /// The rows that no recording line holds.
-export type Rest = { devices: Row[]; audio: Row[] };
+export const Rest = Schema.Struct({
+  devices: Schema.mutableKey(Schema.mutable(Schema.Array(Row))),
+  audio: Schema.mutableKey(Schema.mutable(Schema.Array(Row)))
+})
+export type Rest = typeof Rest.Type
 /// The rows that a JSONL file and its rest file hold, per table, with each devices and audio row once.
-export type Covered = {
-  lines: number;
-  devices: number;
-  audio: number;
-  recordings: number;
-  transcriptions: number;
-  cleanups: number;
-};
+export const Covered = Schema.Struct({
+  lines: Schema.mutableKey(Schema.Number),
+  devices: Schema.mutableKey(Schema.Number),
+  audio: Schema.mutableKey(Schema.Number),
+  recordings: Schema.mutableKey(Schema.Number),
+  transcriptions: Schema.mutableKey(Schema.Number),
+  cleanups: Schema.mutableKey(Schema.Number)
+})
+export type Covered = typeof Covered.Type
 
 export const SCHEMA = new URL("../schema.sql", import.meta.url);
 
@@ -111,6 +120,7 @@ function* lines(
 /// line holds to a new gzip JSON file at restOut. Fails when out or restOut exists: it never
 /// replaces a file. The lines stream from the database to the file, so only one recording is in
 /// memory at a time.
+// TODO(port:A-FN): exportJsonl: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function exportJsonl(dbPath: string, out: string, restOut: string): Promise<Covered> {
   const covered = emptyCovered();
   const devices = new Set<string>();
@@ -207,6 +217,7 @@ function columnsOf(db: Database, table: string): Set<string> {
 /// and only when both copies are the same. Throws when a table's count after the rebuild is not
 /// the count of rows that the files hold. A rebuild that fails removes the out file it made, with
 /// its -wal and -shm files, so the same out path works again.
+// TODO(port:A-FN): rebuildJsonl: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function rebuildJsonl(jsonl: string, rest: string, out: string): Promise<Covered> {
   const made = [out, `${out}-wal`, `${out}-shm`];
   const there = made.find((path) => existsSync(path));
@@ -222,6 +233,7 @@ export async function rebuildJsonl(jsonl: string, rest: string, out: string): Pr
 }
 
 /// Fill the empty database file at out from the two files. The database is closed on return.
+// TODO(port:A-FN): fill: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function fill(jsonl: string, rest: string, out: string): Promise<Covered> {
   const db = new Database(out, { readwrite: true, strict: true });
   try {
@@ -278,6 +290,7 @@ async function fill(jsonl: string, rest: string, out: string): Promise<Covered> 
       for (const d of extra.devices) insertOnce("devices", deviceKey(d), d);
       for (const a of extra.audio) insertOnce("audio", audioKey(a), a);
       // Lines end only at \n. pipeline() fails the rebuild on a read or gunzip error.
+      // TODO(port:A-CALLBACK): pipeline callback: it uses `for await`
       await pipeline(
         createReadStream(jsonl),
         createGunzip(),

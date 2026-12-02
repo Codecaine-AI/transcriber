@@ -7,6 +7,7 @@ const output = resolve(
 );
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+// TODO(port:A-FN): manifest: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function manifest(directory: string) {
   const value: unknown = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
   if (!record(value)) throw new Error(`Invalid package manifest: ${directory}`);
@@ -15,6 +16,7 @@ async function manifest(directory: string) {
 function dependencyNames(value: unknown) {
   return record(value) ? Object.keys(value).sort() : [];
 }
+// TODO(port:A-FN): installedPackage: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function installedPackage(name: string, from: string) {
   for (let directory = from; ; directory = dirname(directory)) {
     const candidate = join(directory, "node_modules", name);
@@ -26,8 +28,10 @@ async function installedPackage(name: string, from: string) {
     if (dirname(directory) === directory) return undefined;
   }
 }
+// TODO(port:A-FN): licenseFiles: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function licenseFiles(directory: string) {
   const paths: string[] = [];
+  // TODO(port:A-CALLBACK): add: it sits inside a ported function, and a runner must not run inside an Effect
   async function add(path: string) {
     const attributes = await stat(path);
     if (attributes.isFile()) paths.push(path);
@@ -45,6 +49,7 @@ const packages = new Map<
   string,
   { name: string; version: string; license: string; directory: string }
 >();
+// TODO(port:A-FN): visit: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function visit(name: string, from: string, optional = false) {
   const directory = await installedPackage(name, from);
   if (!directory) {
@@ -82,6 +87,7 @@ for (const package_ of [...packages.values()].sort(
     left.name.localeCompare(right.name, "en") || left.version.localeCompare(right.version, "en"),
 )) {
   const files = await licenseFiles(package_.directory);
+  // TODO(port:A-CALLBACK): map callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   const texts = await Promise.all(
     files.map(async (file) => ({
       name: relative(package_.directory, file),

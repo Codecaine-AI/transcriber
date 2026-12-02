@@ -16,6 +16,7 @@ import { textShas, wisprPost, wisprRowTexts } from "../src/archive.ts";
 import { loadTarget } from "../src/config.ts";
 import { HubClient, RecordRefused } from "../src/hub-client.ts";
 import { assertClientWindow, confirmMismatches, flacAudio, message } from "../src/sync.ts";
+import { Schema } from "effect"
 
 const { values } = parseArgs({
   options: {
@@ -33,7 +34,12 @@ function log(line: Record<string, unknown>) {
   process.stdout.write(text);
 }
 
-type Entry = { data_from: string; recording_id: string; source_id: string };
+const Entry = Schema.Struct({
+  data_from: Schema.mutableKey(Schema.String),
+  recording_id: Schema.mutableKey(Schema.String),
+  source_id: Schema.mutableKey(Schema.String)
+})
+type Entry = typeof Entry.Type
 const entries = (await readFile(join(values.import, "manifest.jsonl"), "utf8"))
   .split("\n")
   .slice(1)
@@ -44,6 +50,7 @@ const entries = (await readFile(join(values.import, "manifest.jsonl"), "utf8"))
 const COLUMNS =
   "asrText, formattedText, pastedText, serverFinalizedText, timestamp, status, app, language," +
   " detectedLanguage, duration, audio";
+// TODO(port:S-STRUCT) Row stays a TypeScript type: it uses the type Uint8Array, which has no Schema here.
 type Row = {
   asrText: string | null;
   formattedText: string | null;

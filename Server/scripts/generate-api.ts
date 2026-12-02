@@ -24,6 +24,7 @@ if (options.has("--typescript-only") && options.has("--swift-only")) {
 const check = options.has("--check");
 const staging = check ? await mkdtemp(join(tmpdir(), "transcriber-api-generation-")) : undefined;
 
+// TODO(port:A-FN): command: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function command(arguments_: string[]) {
   const child = Bun.spawn(arguments_, {
     cwd: repositoryDirectory,
@@ -33,6 +34,7 @@ async function command(arguments_: string[]) {
   if ((await child.exited) !== 0) throw new Error(`API generation failed: ${arguments_[0]}`);
 }
 
+// TODO(port:A-FN): compare: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function compare(expected: string, generated: string) {
   const [existing, next] = await Promise.all([
     readFile(expected, "utf8"),

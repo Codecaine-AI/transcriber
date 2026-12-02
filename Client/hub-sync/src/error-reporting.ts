@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 
 type Sdk = typeof import("@sentry/bun");
+// TODO(port:S-ALIAS) Options stays a TypeScript type: it uses the generic type `NonNullable<Parameters<Sdk["init"]>[0]>`.
 type Options = NonNullable<Parameters<Sdk["init"]>[0]>;
 
 export interface ErrorReportingOptions {
@@ -126,6 +127,7 @@ function sdkOptions(s: Sdk, dsn: string, transport?: Options["transport"]): Opti
   };
 }
 
+// TODO(port:A-FN): startErrorReporting: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 /** Start the SDK for one source. Returns true when it is on. It never throws. */
 export async function startErrorReporting(o: ErrorReportingOptions): Promise<boolean> {
   let text: string;
@@ -167,6 +169,7 @@ export function reportError(error: unknown, handler: string): void {
   }
 }
 
+// TODO(port:A-FN): stopErrorReporting: convertible: no await or throw in try, no runner in reach, no returned Promise
 /** Flush and stop the SDK, waiting FLUSH_CAP_MS at most. Returns true when every event was sent. It never throws. */
 export async function stopErrorReporting(): Promise<boolean> {
   const s = sdk;

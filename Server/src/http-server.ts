@@ -11,6 +11,7 @@ import { ServiceError } from "./errors.ts";
 import { logError } from "./log.ts";
 import type { GenerationService } from "./generation-service.ts";
 import { validateBody } from "./validation.ts";
+import { Schema } from "effect"
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const identifier = (value: string) => {
@@ -56,7 +57,10 @@ const artifactName = (value: string) => {
   return value as WisprFlowArtifactName;
 };
 
-type IDParams = { id: string };
+const IDParams = Schema.Struct({
+  id: Schema.mutableKey(Schema.String)
+})
+type IDParams = typeof IDParams.Type
 export function createHTTPServer(service: GenerationService, token?: string) {
   const app = Fastify({ logger: false, bodyLimit: 262_144 });
   const parseJSON = app.getDefaultJsonParser("error", "error");
@@ -70,6 +74,7 @@ export function createHTTPServer(service: GenerationService, token?: string) {
     { parseAs: "buffer" },
     (_request, body, done) => done(null, body),
   );
+  // TODO(port:A-CALLBACK): addHook callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   app.addHook("onRequest", async (request) => {
     if (
       token === undefined &&
@@ -96,6 +101,7 @@ export function createHTTPServer(service: GenerationService, token?: string) {
         "Browser origins are not supported by this native-client API.",
       );
   });
+  // TODO(port:A-CALLBACK): addHook callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   app.addHook("onSend", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");
   });
@@ -138,6 +144,7 @@ export function createHTTPServer(service: GenerationService, token?: string) {
   app.put("/v1/preferences", (request) =>
     service.updatePreferences(validateBody("PreferencesSnapshot", request.body)),
   );
+  // TODO(port:A-CALLBACK): post callback: it returns `reply.code(201).send(record)`, which may be a Promise
   app.post("/v1/generations", async (request, reply) => {
     const record = await service.create(validateBody("CreateGenerationRequest", request.body));
     return reply.code(201).send(record);
@@ -182,6 +189,7 @@ export function createHTTPServer(service: GenerationService, token?: string) {
       bytes(request.body),
     );
   });
+  // TODO(port:A-CALLBACK): post callback: it returns `reply .code(202) .send( await service.finish(...`, which may be a Promise
   app.post<{ Params: IDParams }>("/v1/generations/:id/finish", async (request, reply) =>
     reply
       .code(202)
@@ -195,6 +203,7 @@ export function createHTTPServer(service: GenerationService, token?: string) {
   app.post<{ Params: IDParams }>("/v1/generations/:id/cancel", (request) =>
     service.cancel(identifier(request.params.id)),
   );
+  // TODO(port:A-CALLBACK): post callback: it returns `reply.code(202).send(await service.reprocess(...`, which may be a Promise
   app.post<{ Params: IDParams }>("/v1/generations/:id/reprocess", async (request, reply) =>
     reply.code(202).send(await service.reprocess(identifier(request.params.id))),
   );
@@ -210,12 +219,15 @@ export function createHTTPServer(service: GenerationService, token?: string) {
       validateBody("AppContext", request.body),
     ),
   );
+  // TODO(port:A-CALLBACK): delete callback: it returns `reply.code(204).send()`, which may be a Promise
   app.delete<{ Params: IDParams }>("/v1/generations/:id", async (request, reply) => {
     await service.delete(identifier(request.params.id));
     return reply.code(204).send();
   });
+  // TODO(port:A-CALLBACK): get callback: it returns `reply.type("application/x-ndjson").send(source)`, which may be a Promise
   app.get<{ Params: IDParams }>("/v1/generations/:id/events", async (request, reply) => {
     const events = await service.events(identifier(request.params.id));
+    // TODO(port:A-CALLBACK): callback: it is an async generator
     const source = Readable.from(
       (async function* () {
         for await (const record of events) yield `${JSON.stringify(record)}\n`;
@@ -227,6 +239,7 @@ export function createHTTPServer(service: GenerationService, token?: string) {
     });
     return reply.type("application/x-ndjson").send(source);
   });
+  // TODO(port:A-CALLBACK): get callback: it returns `reply .type( filename.endsWith(".wav") ? "aud...`, which may be a Promise
   app.get<{ Params: IDParams & { filename: string } }>(
     "/v1/generations/:id/artifacts/:filename",
     async (request, reply) => {
@@ -249,6 +262,7 @@ export function createHTTPServer(service: GenerationService, token?: string) {
   app.post("/v1/imports/wispr-flow/known", (request) =>
     service.knownWisprFlowIDs(validateBody("WisprFlowKnownIDsRequest", request.body)),
   );
+  // TODO(port:A-CALLBACK): post callback: it returns `reply .code(201) .send( await service.beginWi...`, which may be a Promise
   app.post("/v1/imports/wispr-flow", async (request, reply) =>
     reply
       .code(201)
@@ -259,10 +273,12 @@ export function createHTTPServer(service: GenerationService, token?: string) {
   app.post<{ Params: IDParams }>("/v1/imports/wispr-flow/:id/complete", (request) =>
     service.completeWisprFlowImport(identifier(request.params.id)),
   );
+  // TODO(port:A-CALLBACK): delete callback: it returns `reply.code(204).send()`, which may be a Promise
   app.delete<{ Params: IDParams }>("/v1/imports/wispr-flow/:id", async (request, reply) => {
     await service.cancelWisprFlowImport(identifier(request.params.id));
     return reply.code(204).send();
   });
+  // TODO(port:A-CALLBACK): register callback: convertible: no await or throw in try, no runner in reach, no returned Promise
   app.register(async (raw) => {
     raw.removeContentTypeParser("application/json");
     raw.addContentTypeParser("application/json", { parseAs: "buffer" }, (_request, body, done) =>

@@ -1,7 +1,9 @@
 import { ServiceError } from "./errors.ts";
 import { InferenceError } from "./inference/inference-error.ts";
+import { Schema } from "effect"
 
-export type LogFields = Record<string, string | number | boolean | null | undefined>;
+export const LogFields = Schema.Record(Schema.String, Schema.mutableKey(Schema.NullishOr(Schema.Union([Schema.String, Schema.Number, Schema.Boolean]))))
+export type LogFields = typeof LogFields.Type
 
 const truncate = (value: string, limit: number) =>
   value.length > limit ? `${value.slice(0, limit)}…` : value;

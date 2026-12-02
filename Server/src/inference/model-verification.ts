@@ -3,11 +3,13 @@ import { constants, type BigIntStats } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { basename } from "node:path";
 import { checkCancellation, InferenceError } from "./inference-error";
+import { Schema } from "effect"
 
-export interface ModelPin {
-  bytes?: number;
-  sha256: string;
-}
+export const ModelPin = Schema.Struct({
+  bytes: Schema.mutableKey(Schema.optionalKey(Schema.Number)),
+  sha256: Schema.mutableKey(Schema.String)
+})
+export type ModelPin = typeof ModelPin.Type
 
 function fingerprint(info: BigIntStats) {
   return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
@@ -17,6 +19,7 @@ function pinKey(pin: ModelPin) {
   return `${pin.bytes ?? ""}:${pin.sha256}`;
 }
 
+// TODO(port:A-FN): pathFingerprint: it returns `fingerprint(info)`, which may be a Promise
 async function pathFingerprint(path: string) {
   const info = await lstat(path, { bigint: true });
   if (!info.isFile())
@@ -42,6 +45,7 @@ export class ModelVerifier {
     }
   >();
 
+  // TODO(port:A-CALLBACK): ModelVerifier.isVerified: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async isVerified(path: string, pin?: ModelPin) {
     if (!pin) return true;
     const entry = this.verified.get(path);
@@ -53,6 +57,7 @@ export class ModelVerifier {
     }
   }
 
+  // TODO(port:A-CALLBACK): ModelVerifier.verify: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async verify(path: string, pin?: ModelPin, signal?: AbortSignal) {
     checkCancellation(signal);
     if (!pin) return undefined;
@@ -127,6 +132,7 @@ export class ModelVerifier {
     this.pending.clear();
   }
 
+  // TODO(port:A-CALLBACK): ModelVerifier.shutdown: convertible: no await or throw in try, no runner in reach, no returned Promise
   async shutdown() {
     const tasks = [...this.hashes];
     this.cancel();
@@ -134,6 +140,7 @@ export class ModelVerifier {
     await Promise.allSettled(tasks);
   }
 
+  // TODO(port:A-CALLBACK): ModelVerifier.hash: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async hash(path: string, pin: ModelPin, signal: AbortSignal) {
     let handle;
     try {

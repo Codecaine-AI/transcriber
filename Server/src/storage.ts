@@ -4,6 +4,7 @@ import { dirname, basename, join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { ServiceError } from "./errors.ts";
 
+// TODO(port:A-FN): requireRegularDirectory: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function requireRegularDirectory(path: string) {
   const info = await lstat(path);
   if (!info.isDirectory() || info.isSymbolicLink())
@@ -14,6 +15,7 @@ export async function requireRegularDirectory(path: string) {
     );
 }
 
+// TODO(port:A-FN): ensureDirectory: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function ensureDirectory(path: string) {
   try {
     await mkdir(path, { mode: 0o700 });
@@ -24,6 +26,7 @@ export async function ensureDirectory(path: string) {
   await chmod(path, 0o700);
 }
 
+// TODO(port:A-FN): readRegularFile: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function readRegularFile(path: string, maximumBytes: number) {
   await requireRegularDirectory(dirname(path));
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -48,6 +51,7 @@ export async function readRegularFile(path: string, maximumBytes: number) {
   }
 }
 
+// TODO(port:A-FN): atomicPrivateWrite: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function atomicPrivateWrite(path: string, data: Uint8Array | string) {
   await requireRegularDirectory(dirname(path));
   try {
@@ -92,6 +96,7 @@ export async function atomicPrivateWrite(path: string, data: Uint8Array | string
 export const sha256 = (data: Uint8Array | string) =>
   createHash("sha256").update(data).digest("hex");
 
+// TODO(port:A-FN): requireDiskSpace: convertible: no await or throw in try, no runner in reach, no returned Promise
 export async function requireDiskSpace(dataDirectory: string) {
   const disk = await statfs(dataDirectory, { bigint: true });
   if (disk.bavail * disk.bsize < 100n * 1024n * 1024n)

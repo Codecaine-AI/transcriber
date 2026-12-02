@@ -7,22 +7,25 @@ import { HelperProcess, type HelperResponse } from "./helper-process";
 import { checkCancellation, InferenceError } from "./inference-error";
 import { ModelVerifier, type ModelPin } from "./model-verification";
 import { linuxProofModelPin, macProofManifestSHA256, speechModelPin } from "./model-pins";
+import { Schema } from "effect"
 
 export { InferenceError } from "./inference-error";
 
-export interface InferenceConfiguration {
-  speechHelper: string;
-  speechModel: string;
-  vadModel: string;
-  proofHelper: string;
-  proofModel: string;
-  threads: number;
-  speechLoadTimeout: number;
-  speechTimeout: number;
-  proofLoadTimeout: number;
-  proofTimeout: number;
-}
+export const InferenceConfiguration = Schema.Struct({
+  speechHelper: Schema.mutableKey(Schema.String),
+  speechModel: Schema.mutableKey(Schema.String),
+  vadModel: Schema.mutableKey(Schema.String),
+  proofHelper: Schema.mutableKey(Schema.String),
+  proofModel: Schema.mutableKey(Schema.String),
+  threads: Schema.mutableKey(Schema.Number),
+  speechLoadTimeout: Schema.mutableKey(Schema.Number),
+  speechTimeout: Schema.mutableKey(Schema.Number),
+  proofLoadTimeout: Schema.mutableKey(Schema.Number),
+  proofTimeout: Schema.mutableKey(Schema.Number)
+})
+export type InferenceConfiguration = typeof InferenceConfiguration.Type
 
+// TODO(port:S-STRUCT) ConfigurationInput stays a TypeScript type: it intersects `Pick< InferenceConfiguration, "speechHelper" | "speechModel" | "vadModel" | "proofHelper" | "proofModel" >`, which is not a struct of this file.
 type ConfigurationInput = Pick<
   InferenceConfiguration,
   "speechHelper" | "speechModel" | "vadModel" | "proofHelper" | "proofModel"
@@ -52,13 +55,15 @@ export function createInferenceConfiguration(input: ConfigurationInput): Inferen
   };
 }
 
-export interface InferenceReadiness {
-  available: boolean;
-  message: string;
-  speechLoaded: boolean;
-  proofLoaded: boolean;
-}
+export const InferenceReadiness = Schema.Struct({
+  available: Schema.mutableKey(Schema.Boolean),
+  message: Schema.mutableKey(Schema.String),
+  speechLoaded: Schema.mutableKey(Schema.Boolean),
+  proofLoaded: Schema.mutableKey(Schema.Boolean)
+})
+export type InferenceReadiness = typeof InferenceReadiness.Type
 
+// TODO(port:S-STRUCT) SpeechInferenceResult stays a TypeScript type: it uses the imported type ModelHintUsage.
 export interface SpeechInferenceResult {
   text: string;
   audioSeconds: number;
@@ -69,12 +74,13 @@ export interface SpeechInferenceResult {
   hints?: ModelHintUsage;
 }
 
-export interface ProofInferenceResult {
-  text: string;
-  processingSeconds: number;
-  engineVersion?: string;
-  modelSHA256?: string;
-}
+export const ProofInferenceResult = Schema.Struct({
+  text: Schema.mutableKey(Schema.String),
+  processingSeconds: Schema.mutableKey(Schema.Number),
+  engineVersion: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  modelSHA256: Schema.mutableKey(Schema.optionalKey(Schema.String))
+})
+export type ProofInferenceResult = typeof ProofInferenceResult.Type
 
 export interface InferenceBackend {
   readiness(proofreadingEnabled?: boolean): Promise<InferenceReadiness>;
@@ -191,6 +197,7 @@ export class NativeInference implements InferenceBackend {
     });
   }
 
+  // TODO(port:A-CALLBACK): readiness: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async readiness(proofreadingEnabled = true): Promise<InferenceReadiness> {
     const config = this.configuration;
     const speechState = this.speech.snapshot();
@@ -234,6 +241,7 @@ export class NativeInference implements InferenceBackend {
     };
   }
 
+  // TODO(port:A-CALLBACK): warmUp: convertible: no await or throw in try, no runner in reach, no returned Promise
   async warmUp(proofreadingEnabled = true, signal?: AbortSignal, options = { speech: true }) {
     if (options.speech) {
       await this.verifier.verify(this.configuration.speechModel, this.speechPin, signal);
@@ -245,6 +253,7 @@ export class NativeInference implements InferenceBackend {
     }
   }
 
+  // TODO(port:A-CALLBACK): transcribe: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async transcribe(
     audioPath: string,
     language: string,
@@ -340,6 +349,7 @@ export class NativeInference implements InferenceBackend {
     };
   }
 
+  // TODO(port:A-CALLBACK): correct: convertible: no await or throw in try, no runner in reach, no returned Promise
   async correct(
     text: string,
     terms: string[],
@@ -400,17 +410,20 @@ export class NativeInference implements InferenceBackend {
     };
   }
 
+  // TODO(port:A-CALLBACK): unloadSpeech: it uses `shutdown` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async unloadSpeech() {
     const state = this.speech.snapshot();
     if (state.busy || state.loading) return;
     await this.speech.shutdown();
   }
 
+  // TODO(port:A-CALLBACK): cancel: it uses `cancel` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async cancel() {
     this.verifier.cancel();
     this.speech.cancel();
     this.proof.cancel();
   }
+  // TODO(port:A-CALLBACK): shutdown: it uses `shutdown` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async shutdown() {
     await Promise.all([this.verifier.shutdown(), this.speech.shutdown(), this.proof.shutdown()]);
   }

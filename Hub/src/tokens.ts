@@ -8,8 +8,10 @@ import { sha256Hex, type DeviceId } from "./record.ts";
 
 export const MIN_TOKEN_LENGTH = 40;
 
+// TODO(port:S-ALIAS) TokenTable stays a TypeScript type: it uses the imported type DeviceId.
 export type TokenTable = Record<string, DeviceId>;
 
+// TODO(port:A-FN): readTokens: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function readTokens(path: string): Promise<TokenTable> {
   let text: string;
   try {
@@ -40,6 +42,7 @@ export function deviceFor(table: TokenTable, authorization: string | null): Devi
 }
 
 /// Replace tokens.json through a temp file and a rename, mode 600.
+// TODO(port:A-FN): writeTokens: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function writeTokens(path: string, table: TokenTable) {
   const temp = join(dirname(path), `.tokens.${randomBytes(6).toString("hex")}.json`);
   const file = await open(temp, "wx", 0o600);

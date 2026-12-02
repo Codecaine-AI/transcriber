@@ -13,6 +13,7 @@ import { readHead, readRecord, recordDirs, type TextSha256 } from "./archive.ts"
 import { monoFlac, scanWav, type ChannelResult } from "./audio.ts";
 import type { ConfirmedTexts, ConfirmStore } from "./confirms.ts";
 import { HubClient, RecordRefused, StopRun, type HubTarget, type Stop } from "./hub-client.ts";
+import { Schema } from "effect"
 
 export type SyncOptions = {
   archiveRoot: string;
@@ -26,13 +27,15 @@ export type SyncOptions = {
 };
 
 /// resend: the record has a confirm, but its texts changed since.
-export type Selected = {
-  dir: string;
-  recordingId: string;
-  recordedAt: string | null;
-  resend: boolean;
-};
+export const Selected = Schema.Struct({
+  dir: Schema.mutableKey(Schema.String),
+  recordingId: Schema.mutableKey(Schema.String),
+  recordedAt: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  resend: Schema.mutableKey(Schema.Boolean)
+})
+export type Selected = typeof Selected.Type
 
+// TODO(port:S-STRUCT) RunSummary stays a TypeScript type: it uses the imported type Stop.
 export type RunSummary = {
   event: "run";
   selected: number;
@@ -45,6 +48,7 @@ export type RunSummary = {
 
 /// Every record without a stored confirm or whose texts differ from it, oldest first, after --since
 /// and narrowed by --only. A folder that cannot be read is reported through onError and left out.
+// TODO(port:A-FN): selectRecords: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function selectRecords(opts: {
   archiveRoot: string;
   confirmed: Map<string, ConfirmedTexts>;
@@ -74,6 +78,7 @@ export async function selectRecords(opts: {
 }
 
 /// What a post holds and what its confirm must hold.
+// TODO(port:S-STRUCT) Prepared stays a TypeScript type: it uses the imported type RecordPost.
 export type Prepared = {
   post: RecordPost;
   recordingId: string;
@@ -83,6 +88,7 @@ export type Prepared = {
   channels: ChannelResult | null;
 };
 
+// TODO(port:S-STRUCT) FlacAudio stays a TypeScript type: it uses the generic type `NonNullable<RecordPost["audio"]>`.
 export type FlacAudio = {
   audio: NonNullable<RecordPost["audio"]>;
   flacSha: Sha256;
@@ -93,6 +99,7 @@ export type FlacAudio = {
 /// Scan a source WAV and make its mono FLAC in a temp folder (never in the archive). The post sends
 /// the WAV's SHA-256 as audio.source_sha256. A WAV that does not hash to `expected` fails.
 /// A WAV with 0 frames holds no audio: it returns null, like a take with no WAV.
+// TODO(port:A-FN): flacAudio: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function flacAudio(wav: string, expected: Sha256): Promise<FlacAudio | null> {
   const scan = await scanWav(wav);
   if (scan.sha256 !== expected)
@@ -121,6 +128,7 @@ export async function flacAudio(wav: string, expected: Sha256): Promise<FlacAudi
   }
 }
 
+// TODO(port:A-FN): prepare: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function prepare(dir: string): Promise<Prepared> {
   const record = await readRecord(dir);
   const base = { recordingId: record.recordingId, textSha256: record.textSha256 };
@@ -167,6 +175,7 @@ export function confirmMismatches(reply: unknown, p: Prepared): string[] {
   return want.filter(([, got, expected]) => got !== expected).map(([field]) => field);
 }
 
+// TODO(port:A-FN): runSync: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function runSync(opts: SyncOptions): Promise<RunSummary> {
   const now = opts.now ?? (() => new Date());
   const selected = await selectRecords({

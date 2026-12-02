@@ -74,6 +74,7 @@ import { composeDictation } from "./domain/composition.ts";
 import { formatSpokenList } from "./domain/lists.ts";
 import { evaluateCorrectionInWorker } from "./domain/correction-runtime.ts";
 import { maxInputCharacters, modelHints, processingRecord } from "./domain/correction.ts";
+import { Schema } from "effect"
 
 const MAX_METADATA_BYTES = 1_048_576;
 const MAX_PREFERENCES_BYTES = 262_144;
@@ -198,10 +199,12 @@ function recordSettings(snapshot: PreferencesSnapshot): RecordSettings {
   return { revision: snapshot.revision, preferences };
 }
 
-interface ServiceConfiguration {
-  dataDirectory: string;
-  development: boolean;
-}
+const ServiceConfiguration = Schema.Struct({
+  dataDirectory: Schema.mutableKey(Schema.String),
+  development: Schema.mutableKey(Schema.Boolean)
+})
+type ServiceConfiguration = typeof ServiceConfiguration.Type
+// TODO(port:S-STRUCT) Upload stays a TypeScript type: it uses the imported type AudioStreamFormat.
 interface Upload {
   format: AudioStreamFormat;
   chunks: { offset: number; count: number }[];
@@ -212,6 +215,7 @@ interface Watcher {
   wake?: () => void;
   done: boolean;
 }
+// TODO(port:S-STRUCT) LiveSpeech stays a TypeScript type: it uses the imported type DeepgramLiveSession.
 interface LiveSpeech {
   session: DeepgramLiveSession;
   options: DeepgramOptions;
@@ -258,6 +262,7 @@ export class GenerationService {
       requireDiskSpace: () => requireDiskSpace(configuration.dataDirectory),
     });
   }
+  // TODO(port:A-CALLBACK): open: it uses `initialize` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   static async open(configuration: ServiceConfiguration, inference: InferenceBackend) {
     const service = new GenerationService(configuration, inference);
     await service.initialize();
@@ -276,6 +281,7 @@ export class GenerationService {
     if (!record) throw new ServiceError(404, "not_found", "Recording not found.");
     return copy(record);
   }
+  // TODO(port:A-CALLBACK): initialize: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async initialize() {
     const data = resolve(this.configuration.dataDirectory);
     await mkdir(dirname(data), { recursive: true, mode: 0o700 });
@@ -459,7 +465,9 @@ export class GenerationService {
     if (mark) mark.touched = touched;
     else this.receivingMarks.set(id, { created: touched, touched });
   }
+  // TODO(port:A-CALLBACK): tick: it uses `unloadIdleSpeech` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   private async tick() {
+    // TODO(port:A-CALLBACK): mutate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     await this.mutate(async () => {
       for (const [id, watchers] of this.subscribers) {
         const record = this.records.get(id);
@@ -467,6 +475,7 @@ export class GenerationService {
       }
       await this.imports.expireImportStages();
     });
+    // TODO(port:A-CALLBACK): mutate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     await this.mutate(async () => {
       const at = performance.now();
       for (const id of this.receivingMarks.keys())
@@ -484,6 +493,7 @@ export class GenerationService {
     });
     await this.unloadIdleSpeech();
   }
+  // TODO(port:A-CALLBACK): shutdown: it uses `processingQueue` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async shutdown() {
     this.stopping = true;
     if (this.timer) clearInterval(this.timer);
@@ -502,6 +512,7 @@ export class GenerationService {
     // Sealed work survives shutdown as queued; only unsealed receiving takes are
     // cancelled, and cancelRecord keeps their audio. This runs after the queue
     // drains so the queued state is the final write.
+    // TODO(port:A-CALLBACK): mutate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     await this.mutate(async () => {
       for (const record of this.records.values()) {
         if (record.status === "receiving") await this.cancelRecord(record.id);
@@ -525,6 +536,7 @@ export class GenerationService {
       this.subscribers.clear();
     });
   }
+  // TODO(port:A-CALLBACK): health: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async health(): Promise<ServerHealth> {
     const state = await this.inference.readiness(false);
     const apiKey = await this.deepgramKey();
@@ -583,6 +595,7 @@ export class GenerationService {
     return this.mutate(() => copy(this.preferences));
   }
   updatePreferences(update: components["schemas"]["PreferencesSnapshot"]) {
+    // TODO(port:A-CALLBACK): mutate callback: it uses `beginWarmup` where the rule cannot yield an Effect, and a runner must not run inside an Effect
     return this.mutate(async () => {
       if (update.revision !== this.preferences.revision)
         throw new ServiceError(
@@ -610,9 +623,11 @@ export class GenerationService {
       return copy(next);
     });
   }
+  // TODO(port:A-CALLBACK): create: it returns `this.mutate(async () => { if (this.stopping) ...`, which may be a Promise
   async create(request: CreateGenerationRequest) {
     const state = await this.inference.readiness(false);
     const apiKey = await this.deepgramKey();
+    // TODO(port:A-CALLBACK): mutate callback: it uses `beginWarmup` where the rule cannot yield an Effect, and a runner must not run inside an Effect
     return this.mutate(async () => {
       if (this.stopping)
         throw new ServiceError(503, "server_stopping", "The server is shutting down.");
@@ -697,6 +712,7 @@ export class GenerationService {
     data: Uint8Array,
   ): Promise<AudioChunkReceipt> {
     const bytes = Buffer.from(data);
+    // TODO(port:A-CALLBACK): mutate callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     return this.mutate(async () => {
       const record = this.getInternal(id);
       id = record.id;
@@ -813,6 +829,7 @@ export class GenerationService {
     });
   }
   finish(id: string, request: FinishGenerationRequest) {
+    // TODO(port:A-CALLBACK): mutate callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
     return this.mutate(async () => {
       const record = this.getInternal(id);
       id = record.id;
@@ -948,6 +965,7 @@ export class GenerationService {
       };
     });
   }
+  // TODO(port:A-CALLBACK): events: it uses `delete` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async events(id: string): Promise<AsyncIterable<GenerationRecord>> {
     const watcher = await this.mutate(() => {
       const record = this.getInternal(id);
@@ -966,6 +984,8 @@ export class GenerationService {
       }
       return watcher;
     });
+    // TODO(port:A-CALLBACK): next: convertible: no await or throw in try, no runner in reach, no returned Promise
+    // TODO(port:A-CALLBACK): return: convertible: no await or throw in try, no runner in reach, no returned Promise
     const iterator: AsyncIterableIterator<GenerationRecord> = {
       [Symbol.asyncIterator]() {
         return iterator;
@@ -1000,6 +1020,7 @@ export class GenerationService {
     return this.mutate(() => this.cancelRecord(id));
   }
   reprocess(id: string) {
+    // TODO(port:A-CALLBACK): mutate callback: it uses `save` where the rule cannot yield an Effect, and a runner must not run inside an Effect
     return this.mutate(async () => {
       const record = this.getInternal(id);
       if (record.importedSource)
@@ -1049,6 +1070,7 @@ export class GenerationService {
       return copy(record);
     });
   }
+  // TODO(port:A-CALLBACK): cancelRecord: it uses `save` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   private async cancelRecord(id: string) {
     const record = this.getInternal(id);
     if (terminal(record)) return record;
@@ -1065,6 +1087,7 @@ export class GenerationService {
     return copy(record);
   }
   recordDelivery(id: string, receipt: DeliveryReceipt) {
+    // TODO(port:A-CALLBACK): mutate callback: it uses `save` where the rule cannot yield an Effect, and a runner must not run inside an Effect
     return this.mutate(async () => {
       const record = this.getInternal(id);
       if (record.importedSource)
@@ -1112,6 +1135,7 @@ export class GenerationService {
     });
   }
   recordAppContext(id: string, context: AppContext) {
+    // TODO(port:A-CALLBACK): mutate callback: it uses `save` where the rule cannot yield an Effect, and a runner must not run inside an Effect
     return this.mutate(async () => {
       const record = this.getInternal(id);
       if (record.importedSource)
@@ -1134,6 +1158,7 @@ export class GenerationService {
     });
   }
   delete(id: string) {
+    // TODO(port:A-CALLBACK): mutate callback: it uses `delete` where the rule cannot yield an Effect, and a runner must not run inside an Effect
     return this.mutate(async () => {
       const record = this.getInternal(id);
       if (!terminal(record))
@@ -1150,6 +1175,7 @@ export class GenerationService {
     });
   }
   artifact(id: string, filename: string) {
+    // TODO(port:A-CALLBACK): mutate callback: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
     return this.mutate(async () => {
       const record = this.getInternal(id);
       const allowed = [
@@ -1212,6 +1238,7 @@ export class GenerationService {
   private seal(id: string, kind: AudioKind, upload: Upload): Promise<AudioArtifact> {
     return sealStagedAudio(this.directory(id), kind, upload.format, upload.bytes);
   }
+  // TODO(port:A-CALLBACK): preserveAudio: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   /**
    * Fork: attaches every stream's acknowledged audio to a record that is about to
    * become terminal, and drops references to files that are missing. Never deletes
@@ -1259,6 +1286,7 @@ export class GenerationService {
     this.processingControllers.set(id, controller);
     // A sealed recording waits for all earlier processing and cancellation cleanup.
     // Uploads and subscribers remain independent of this inference-only queue.
+    // TODO(port:A-CALLBACK): then callback: it uses `process` where the rule cannot yield an Effect, and a runner must not run inside an Effect
     this.processingQueue = this.processingQueue
       .then(async () => {
         // Helper loads join any in-flight warmup, so jobs never wait for proofreading to load.
@@ -1274,6 +1302,7 @@ export class GenerationService {
         this.beginWarmup();
       });
   }
+  // TODO(port:A-CALLBACK): process: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async process(
     id: string,
     previous: DictationContinuation | undefined,
@@ -1321,6 +1350,7 @@ export class GenerationService {
       // Fork: checkpoint the recognized text durably whether or not proofreading runs.
       // The checkpoint overlaps proofreading and must land before completion.
       const snapshot = copy(record);
+      // TODO(port:A-CALLBACK): mutate callback: it uses `save` where the rule cannot yield an Effect, and a runner must not run inside an Effect
       const checkpoint = this.mutate(async () => {
         signal.throwIfAborted();
         if (terminal(this.getInternal(id))) return false;
@@ -1365,6 +1395,7 @@ export class GenerationService {
       record.status = "completed";
       record.updatedAt = now();
       record.progress = 1;
+      // TODO(port:A-CALLBACK): mutate callback: it uses `save` where the rule cannot yield an Effect, and a runner must not run inside an Effect
       const saved = await this.mutate(async () => {
         signal.throwIfAborted();
         if (terminal(this.getInternal(id))) return false;
@@ -1391,6 +1422,7 @@ export class GenerationService {
           proofMs,
           totalMs: Math.round(performance.now() - startedAt),
         });
+      // TODO(port:A-CALLBACK): mutate callback: it uses `save` where the rule cannot yield an Effect, and a runner must not run inside an Effect
       await this.mutate(async () => {
         const record = this.records.get(id);
         if (!record || terminal(record)) return;
@@ -1424,6 +1456,7 @@ export class GenerationService {
     }
   }
 
+  // TODO(port:A-CALLBACK): proofread: it returns `make("disabled")`, which may be a Promise
   private async proofread(
     text: string,
     settings: RecordPreferences,
@@ -1481,6 +1514,7 @@ export class GenerationService {
       });
     }
   }
+  // TODO(port:A-CALLBACK): save: it uses `publish` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   private async save(record: GenerationRecord, textFiles = terminal(record)) {
     const data = JSON.stringify(record);
     if (Buffer.byteLength(data) > MAX_METADATA_BYTES)
@@ -1533,6 +1567,7 @@ export class GenerationService {
     const controller = new AbortController();
     this.warmController = controller;
     let speech = true;
+    // TODO(port:A-CALLBACK): then callback: convertible: no await or throw in try, no runner in reach, no returned Promise
     this.warmTask = this.localSpeechRequired()
       .then((required) => {
         speech = required;
@@ -1594,10 +1629,12 @@ export class GenerationService {
   }
 
   // Fork: Deepgram streams during recording; local Whisper is the lazy fallback.
+  // TODO(port:A-CALLBACK): deepgramKey: it returns `deepgramApiKey().catch(() => undefined)`, which may be a Promise
   private async deepgramKey() {
     if (!this.preferences.preferences.deepgramSpeechEnabled) return undefined;
     return deepgramApiKey().catch(() => undefined);
   }
+  // TODO(port:A-CALLBACK): localSpeechRequired: convertible: no await or throw in try, no runner in reach, no returned Promise
   private async localSpeechRequired() {
     return !(await this.deepgramKey());
   }
@@ -1658,6 +1695,7 @@ export class GenerationService {
     this.deepgramKeyMissing.delete(id);
     live?.session.abort();
   }
+  // TODO(port:A-CALLBACK): recognize: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async recognize(
     id: string,
     settings: RecordPreferences,
@@ -1788,6 +1826,7 @@ export class GenerationService {
         this.lastLocalSpeech = Date.now();
       });
   }
+  // TODO(port:A-CALLBACK): unloadIdleSpeech: it uses `localSpeechRequired` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   /** Whisper is a fallback while Deepgram is usable; release it after an idle hour. */
   private async unloadIdleSpeech() {
     const busy = () =>

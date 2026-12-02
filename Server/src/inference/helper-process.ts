@@ -3,31 +3,34 @@ import { access } from "node:fs/promises";
 import { constants } from "node:fs";
 import { InferenceError, checkCancellation } from "./inference-error";
 import { logError, logInfo, logWarn } from "../log";
+import { Schema } from "effect"
 
-export interface HelperResponse {
-  type: string;
-  id?: string;
-  message?: string;
-  text?: string;
-  duration?: number;
-  elapsed?: number;
-  language?: string;
-  value?: number;
-  engineVersion?: string;
-  includedTerms?: string[];
-  omittedTerms?: string[];
-  tokenCount?: number;
-  tokenBudget?: number;
-}
+export const HelperResponse = Schema.Struct({
+  type: Schema.mutableKey(Schema.String),
+  id: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  message: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  text: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  duration: Schema.mutableKey(Schema.optionalKey(Schema.Number)),
+  elapsed: Schema.mutableKey(Schema.optionalKey(Schema.Number)),
+  language: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  value: Schema.mutableKey(Schema.optionalKey(Schema.Number)),
+  engineVersion: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+  includedTerms: Schema.mutableKey(Schema.optionalKey(Schema.mutable(Schema.Array(Schema.String)))),
+  omittedTerms: Schema.mutableKey(Schema.optionalKey(Schema.mutable(Schema.Array(Schema.String)))),
+  tokenCount: Schema.mutableKey(Schema.optionalKey(Schema.Number)),
+  tokenBudget: Schema.mutableKey(Schema.optionalKey(Schema.Number))
+})
+export type HelperResponse = typeof HelperResponse.Type
 
-export interface HelperConfiguration {
-  name: string;
-  executable: string;
-  arguments: string[];
-  requiredFiles: string[];
-  loadTimeout: number;
-  lineLimit: number;
-}
+export const HelperConfiguration = Schema.Struct({
+  name: Schema.mutableKey(Schema.String),
+  executable: Schema.mutableKey(Schema.String),
+  arguments: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
+  requiredFiles: Schema.mutableKey(Schema.mutable(Schema.Array(Schema.String))),
+  loadTimeout: Schema.mutableKey(Schema.Number),
+  lineLimit: Schema.mutableKey(Schema.Number)
+})
+export type HelperConfiguration = typeof HelperConfiguration.Type
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -106,6 +109,7 @@ export class HelperProcess {
     };
   }
 
+  // TODO(port:A-CALLBACK): ensureLoaded: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async ensureLoaded(signal?: AbortSignal) {
     checkCancellation(signal);
     if (this.snapshot().loaded) return;
@@ -132,6 +136,7 @@ export class HelperProcess {
     }
   }
 
+  // TODO(port:A-CALLBACK): request: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async request(
     payload: object,
     id: string,
@@ -184,6 +189,7 @@ export class HelperProcess {
     return new TextDecoder().decode(Buffer.concat(this.stderrChunks).subarray(-4096));
   }
 
+  // TODO(port:A-CALLBACK): shutdown: convertible: no await or throw in try, no runner in reach, no returned Promise
   async shutdown() {
     this.reset(new InferenceError("cancelled"));
     // Children retired by previous cancellation or protocol errors still belong
@@ -191,6 +197,7 @@ export class HelperProcess {
     await Promise.all(this.retiring.values());
   }
 
+  // TODO(port:A-CALLBACK): start: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async start() {
     const configuration = this.configuration;
     const startingGeneration = this.generation;

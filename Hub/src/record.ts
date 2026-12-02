@@ -6,54 +6,28 @@
 import { createHash } from "node:crypto";
 import { HttpError } from "./errors.ts";
 import { cleanupId, pythonJson, stamp, transcriptionId } from "./ids.ts";
+import { Schema } from "effect"
 
+// TODO(port:S-STRUCT) Sha256 stays a TypeScript type: it intersects `string`, which is not a struct of this file.
 export type Sha256 = string & { readonly __brand: "Sha256" };
+// TODO(port:S-STRUCT) RecordingId stays a TypeScript type: it intersects `string`, which is not a struct of this file.
 export type RecordingId = string & { readonly __brand: "RecordingId" };
+// TODO(port:S-STRUCT) DeviceId stays a TypeScript type: it intersects `string`, which is not a struct of this file.
 export type DeviceId = string & { readonly __brand: "DeviceId" };
 
 /// The wire shape. Each field names its source in the archive record.
-export type RecordPost = {
-  recording: {
-    recording_id: string; // metadata.id, any case
-    recorded_at: string; // metadata.timestamp
-    device_id?: string | null; // metadata.context.device.id; the token decides the stored device
-    mode: string | null; // metadata.mode
-    status: string; // metadata.status
-    language: string | null; // metadata.context.language
-    app: string | null; // metadata.context.app
-    duration_seconds: number | null; // metadata.duration_seconds
-  };
+export const RecordPost = Schema.Struct({
+  recording: Schema.mutableKey(Schema.Struct({ recording_id: Schema.mutableKey(Schema.String), recorded_at: Schema.mutableKey(Schema.String), device_id: Schema.mutableKey(Schema.optionalKey(Schema.NullOr(Schema.String))), mode: Schema.mutableKey(Schema.NullOr(Schema.String)), status: Schema.mutableKey(Schema.String), language: Schema.mutableKey(Schema.NullOr(Schema.String)), app: Schema.mutableKey(Schema.NullOr(Schema.String)), duration_seconds: Schema.mutableKey(Schema.NullOr(Schema.Number)) })),
   // null when raw.txt and clean.txt are both empty (a cancelled take)
-  transcription: null | {
-    provider: string; // speech.backend, or "unknown"
-    model: string; // speech.modelID, or "unknown"
-    model_version: string | null; // speech.engineVersion
-    settings: Record<string, unknown>; // preferences language and vocabulary, speech.fallbackReason
-    processing_seconds: number | null; // speech.processingSeconds
-    detected_language: string | null; // detectedLanguage
-    text: string; // raw.txt
-  };
+  transcription: Schema.mutableKey(Schema.NullOr(Schema.Struct({ provider: Schema.mutableKey(Schema.String), model: Schema.mutableKey(Schema.String), model_version: Schema.mutableKey(Schema.NullOr(Schema.String)), settings: Schema.mutableKey(Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))), processing_seconds: Schema.mutableKey(Schema.NullOr(Schema.Number)), detected_language: Schema.mutableKey(Schema.NullOr(Schema.String)), text: Schema.mutableKey(Schema.String) }))),
   // null when clean.txt is empty
-  cleanup: null | {
-    engine: string; // "Transcriber"
-    engine_version: string | null; // textProcessing.engineVersion
-    model: string; // textProcessing.modelID, or "none"
-    model_sha256: string | null; // textProcessing.modelSHA256
-    prompt_sha256: string | null; // SHA-256 of preferences.proofreadingPrompt when textProcessing.enabled
-    status: string | null; // textProcessing.status
-    text: string; // clean.txt
-  };
+  cleanup: Schema.mutableKey(Schema.NullOr(Schema.Struct({ engine: Schema.mutableKey(Schema.String), engine_version: Schema.mutableKey(Schema.NullOr(Schema.String)), model: Schema.mutableKey(Schema.String), model_sha256: Schema.mutableKey(Schema.NullOr(Schema.String)), prompt_sha256: Schema.mutableKey(Schema.NullOr(Schema.String)), status: Schema.mutableKey(Schema.NullOr(Schema.String)), text: Schema.mutableKey(Schema.String) }))),
   // null for a take with no audio
-  audio: null | {
-    sha256: string; // claimed SHA-256 of the FLAC bytes
-    source_sha256: string; // SHA-256 of the original WAV
-    source_bytes: number | null;
-    sample_rate: number | null;
-    frame_count: number | null;
-    flac_base64: string; // the mono FLAC bytes
-  };
-};
+  audio: Schema.mutableKey(Schema.NullOr(Schema.Struct({ sha256: Schema.mutableKey(Schema.String), source_sha256: Schema.mutableKey(Schema.String), source_bytes: Schema.mutableKey(Schema.NullOr(Schema.Number)), sample_rate: Schema.mutableKey(Schema.NullOr(Schema.Number)), frame_count: Schema.mutableKey(Schema.NullOr(Schema.Number)), flac_base64: Schema.mutableKey(Schema.String) })))
+})
+export type RecordPost = typeof RecordPost.Type
 
+// TODO(port:S-STRUCT) Rows stays a TypeScript type: it uses RecordingId, which stays a TypeScript type.
 export type Rows = {
   recording: {
     recording_id: RecordingId;
@@ -113,7 +87,8 @@ const SHA = /^[0-9a-f]{64}$/;
 
 const bad = (message: string) => new HttpError(400, "bad_record", message);
 
-type Obj = Record<string, unknown>;
+const Obj = Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))
+type Obj = typeof Obj.Type
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function obj(parent: Obj, key: string): Obj {
@@ -282,6 +257,7 @@ export function parseRecordPost(body: unknown, device: DeviceId): Rows {
 }
 
 /// What the hub confirms, and what the client sends back to reconfirm before a delete.
+// TODO(port:S-STRUCT) Confirm stays a TypeScript type: it uses RecordingId, which stays a TypeScript type.
 export type Confirm = {
   recording_id: RecordingId;
   flac_sha256: Sha256 | null;
@@ -290,6 +266,7 @@ export type Confirm = {
 
 /// source_sha256, when sent, is the SHA-256 of the client's WAV now. The reconfirm then also checks
 /// that the stored FLAC was made from that WAV (null: the client holds no audio).
+// TODO(port:S-STRUCT) Held stays a TypeScript type: it intersects `Omit<Confirm, "recording_id">`, which is not a struct of this file.
 export type Held = Omit<Confirm, "recording_id"> & { source_sha256?: Sha256 | null };
 
 export function parseHeld(body: unknown, recordingId: RecordingId): Held {

@@ -26,6 +26,7 @@ export function phraseQuery(q: string): string | null {
 }
 
 /// A condition on the recordings table under the alias r, with its ? parameters in order.
+// TODO(port:S-STRUCT) RecordingFilter stays a TypeScript type: it uses the imported type SQLQueryBindings.
 export type RecordingFilter = { where: string; args: SQLQueryBindings[] };
 
 function ranked(db: Database, match: string | null, filter?: RecordingFilter): string[] {

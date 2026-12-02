@@ -67,6 +67,7 @@ function log(line: Record<string, unknown>) {
 }
 
 // Flush the SDK, then exit with the run's code.
+// TODO(port:A-FN): exit: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function exit(code: number): Promise<never> {
   await stopErrorReporting();
   process.exit(code);

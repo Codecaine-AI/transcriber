@@ -26,6 +26,7 @@ export const REASONS = [
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
+// TODO(port:S-STRUCT) DryRunEntry stays a TypeScript type: it uses Reason, which stays a TypeScript type.
 export type DryRunEntry = {
   recording_id: string | null;
   dir: string;
@@ -34,6 +35,7 @@ export type DryRunEntry = {
   detail?: unknown;
 };
 
+// TODO(port:S-STRUCT) DryRunResult stays a TypeScript type: it uses Reason, which stays a TypeScript type.
 export type DryRunResult = {
   cutoff: string;
   counts: Record<Reason, number>;
@@ -47,6 +49,7 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /// The SHA-256 of the record's source WAV as it is now, null when it holds no audio (no WAV, or a
 /// WAV of 0 frames), or "differs" when the file does not hash to the sha256 metadata.json lists.
+// TODO(port:A-FN): localSource: convertible: no await or throw in try, no runner in reach, no returned Promise
 async function localSource(wav: SourceWav | null): Promise<Sha256 | null | "differs"> {
   if (!wav) return null;
   const scan = await scanWav(wav.path);
@@ -54,6 +57,7 @@ async function localSource(wav: SourceWav | null): Promise<Sha256 | null | "diff
   return Math.floor(scan.layout.dataBytes / scan.layout.blockAlign) === 0 ? null : scan.sha256;
 }
 
+// TODO(port:A-FN): deleteDryRun: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 export async function deleteDryRun(opts: {
   archiveRoot: string;
   store: ConfirmStore;

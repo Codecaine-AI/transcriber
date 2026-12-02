@@ -51,6 +51,7 @@ const STALE_PARTIAL_MS = 60 * 60 * 1000;
 const PARTIAL = /^\.[A-Za-z0-9][A-Za-z0-9._-]*\.[0-9a-f]{12}\.partial$/;
 
 /// Whether a path holds anything: a file, a folder or a link. Any error but "no entry" throws.
+// TODO(port:A-FN): exists: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
 async function exists(path: string): Promise<boolean> {
   try {
     await lstat(path);
@@ -71,6 +72,7 @@ export class Share {
     private readonly clock: Clock,
   ) {}
 
+  // TODO(port:A-CALLBACK): guard: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async guard() {
     assertWindowOpen(this.clock());
     try {
@@ -84,6 +86,7 @@ export class Share {
   }
 
   /// SHA-256 of the file at a share path, or null when there is no file.
+  // TODO(port:A-CALLBACK): hash: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async hash(relative: string): Promise<Sha256 | null> {
     await this.guard();
     let file;
@@ -116,6 +119,7 @@ export class Share {
   /// Put bytes whose SHA-256 is sha at a share path through a temp file and a rename, then read
   /// them back. A file that already holds these bytes is kept as it is, and a file that holds
   /// other bytes is replaced. Returns whether it wrote.
+  // TODO(port:A-CALLBACK): putFile: it uses `write` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async putFile(relative: string, bytes: Uint8Array, sha: Sha256): Promise<{ wrote: boolean }> {
     if ((await this.hash(relative)) === sha) return { wrote: false };
     await this.write(relative, bytes, sha, "replace");
@@ -124,12 +128,14 @@ export class Share {
 
   /// Put bytes whose SHA-256 is sha at a share path that holds no file, through a temp file and a
   /// rename, then read them back. Throws when the path holds a file: it never replaces one.
+  // TODO(port:A-CALLBACK): putNewFile: it uses `write` where the rule cannot yield an Effect, and a runner must not run inside an Effect
   async putNewFile(relative: string, bytes: Uint8Array, sha: Sha256) {
     await this.write(relative, bytes, sha, "new");
   }
 
   /// Move the file at a share path to a share path that holds no file. Throws when the target
   /// holds a file: it never replaces one.
+  // TODO(port:A-CALLBACK): move: convertible: no await or throw in try, no runner in reach, no returned Promise
   async move(from: string, to: string) {
     const target = join(this.root, to);
     await this.guard();
@@ -140,6 +146,7 @@ export class Share {
     await rename(join(this.root, from), target);
   }
 
+  // TODO(port:A-CALLBACK): write: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async write(relative: string, bytes: Uint8Array, sha: Sha256, mode: "replace" | "new") {
     const final = join(this.root, relative);
     await this.guard();
@@ -189,6 +196,7 @@ export class Share {
   }
 
   /// The names in a share folder, or [] when there is no folder.
+  // TODO(port:A-CALLBACK): list: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async list(folder: string): Promise<string[]> {
     await this.guard();
     try {
@@ -200,6 +208,7 @@ export class Share {
   }
 
   /// The bytes of the file at a share path, read in chunks that each check the NAS window.
+  // TODO(port:A-CALLBACK): read: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async read(relative: string): Promise<Uint8Array> {
     await this.guard();
     const file = await open(join(this.root, relative), constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -218,6 +227,7 @@ export class Share {
     }
   }
 
+  // TODO(port:A-CALLBACK): remove: convertible: no await or throw in try, no runner in reach, no returned Promise
   async remove(relative: string) {
     await this.guard();
     await rm(join(this.root, relative), { force: true });
@@ -225,6 +235,7 @@ export class Share {
 
   /// Remove temp files older than an hour in one artifacts folder: what a failed or stopped upload
   /// left. A temp file that this process is writing now is never touched, however old.
+  // TODO(port:A-CALLBACK): removeStalePartials: convertible: no await or throw in try, no runner in reach, no returned Promise
   private async removeStalePartials(folder: string) {
     await this.guard();
     const now = this.clock().getTime();
@@ -242,6 +253,7 @@ export class Share {
 }
 
 /// One FLAC under artifacts/, open for reading only, and its size.
+// TODO(port:S-STRUCT) OpenArtifact stays a TypeScript type: it uses the imported type FileHandle.
 export type OpenArtifact = { file: FileHandle; size: number };
 
 /// Read-only access to the FLACs under artifacts/ for the viewer. It has no write step. Every step
@@ -255,6 +267,7 @@ export class ArtifactReader {
     private readonly clock: Clock,
   ) {}
 
+  // TODO(port:A-CALLBACK): ArtifactReader.guard: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   private async guard() {
     assertWindowOpen(this.clock());
     try {
@@ -266,6 +279,7 @@ export class ArtifactReader {
   }
 
   /// Open artifacts/<2 hex>/<sha>.flac, or null when there is no file. The caller closes it.
+  // TODO(port:A-CALLBACK): ArtifactReader.open: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
   async open(sha: Sha256): Promise<OpenArtifact | null> {
     const artifacts = join(this.root, "artifacts");
     const relative = artifactPath(sha);
@@ -312,11 +326,13 @@ export class ArtifactReader {
   stream({ file }: OpenArtifact, start: number, end: number): ReadableStream<Uint8Array> {
     let at = start;
     let closed = false;
+    // TODO(port:A-CALLBACK): close: convertible: no await or throw in try, no runner in reach, no returned Promise
     const close = async () => {
       if (closed) return;
       closed = true;
       await file.close().catch(() => {});
     };
+    // TODO(port:A-CALLBACK): pull: it awaits or throws inside `try`, and a failed `yield*` never reaches `catch` or `finally`
     return new ReadableStream<Uint8Array>({
       pull: async (controller) => {
         try {
