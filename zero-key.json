@@ -1,6 +1,6 @@
 {
-  "kind": "central-service",
+  "kind": "app",
   "install": ["bun install --frozen-lockfile"],
   "dev": ["bun run dev"],
-  "requiredKeys": ["DEEPGRAM_API_KEY"]
+  "health": { "url": "http://127.0.0.1:8393/v1/health" }
 }

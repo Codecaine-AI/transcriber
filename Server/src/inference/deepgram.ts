@@ -2,7 +2,8 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Config, Data, Effect, Option, Redacted, Schema } from "effect";
-import { attempt, serverError } from "../errors.ts";
+import { attempt } from "../errors.ts";
+import { logInfo } from "../log.ts";
 
 /** "auth" and "rejected" are permanent for the request; "failed", "timeout", and "empty" are retryable. */
 export const DeepgramFailureKind = Schema.Literals([
@@ -88,15 +89,10 @@ export const deepgramApiKey = Effect.gen(function* () {
   return key;
 });
 
-/** The vendor keys this central service needs. Start checks them once and refuses to run without them. */
-export const REQUIRED_KEYS = ["DEEPGRAM_API_KEY"] as const;
-
-/** Fails with a ServerError that names (never prints) each required key that is not set in the environment or ~/.config/codecaine/env. */
-export const requireKeys = Effect.gen(function* () {
+/** Logs once at start when DEEPGRAM_API_KEY is not set: Deepgram is off and Whisper handles speech. Never logs a value. */
+export const logDeepgramStatus = Effect.gen(function* () {
   if (yield* deepgramApiKey) return;
-  return yield* serverError(
-    `Missing required keys: ${REQUIRED_KEYS.join(", ")}. Set them in the environment or ~/.config/codecaine/env.`,
-  );
+  logInfo("deepgram_off", { message: "DEEPGRAM_API_KEY missing: Deepgram off, Whisper only" });
 });
 
 function deepgramLanguage(language: string) {
