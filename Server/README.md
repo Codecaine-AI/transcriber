@@ -28,14 +28,14 @@ Place the pinned files at `/var/lib/transcriber/models/ggml-large-v3-turbo.bin` 
 openssl rand -hex 32 | sudo install -o transcriber -g transcriber -m 600 /dev/stdin /etc/transcriber/token
 ```
 
-Speech uses Deepgram first when a key is present and falls back to local Whisper. To enable Deepgram, put the key in `/etc/transcriber/deepgram.env`. systemd reads it as root, so it can stay root-only. The prompt keeps the key out of shell history:
+Speech uses Deepgram first and falls back to local Whisper. The server needs `DEEPGRAM_API_KEY` and refuses to start without it, naming the missing key. Put the key in `/etc/transcriber/deepgram.env`. systemd reads it as root, so it can stay root-only. The prompt keeps the key out of shell history:
 
 ```sh
 systemd-ask-password 'Deepgram API key:' | sed 's/^/DEEPGRAM_API_KEY=/' |
   sudo install -o root -g root -m 600 /dev/stdin /etc/transcriber/deepgram.env
 ```
 
-Without that file the server uses Whisper only. Linux packages (CPU and CUDA) include `transcriber-server.service`. Install it outside the package:
+Linux packages (CPU and CUDA) include `transcriber-server.service`. Install it outside the package:
 
 ```sh
 sudo cp /opt/transcriber/transcriber-server.service /etc/systemd/system/transcriber-server.service
@@ -179,7 +179,7 @@ docker run --rm --name transcriber-server \
   transcriber-server:cpu
 ```
 
-The example is the no-GPU image and exposes only host loopback; use the remote-access setup above for clients on other machines. For the container fallback, use `transcriber-server:cuda` and add `--gpus all`. To enable Deepgram in a container, add `--env-file /absolute/path/to/deepgram.env`; the image has no `~/.config/codecaine/env`. The container runs as UID 10001, which must be able to read model/token files and write `/data`. The named volume preserves history across container replacement.
+The example is the no-GPU image and exposes only host loopback; use the remote-access setup above for clients on other machines. For the container fallback, use `transcriber-server:cuda` and add `--gpus all`. The container needs the key too: add `--env-file /absolute/path/to/deepgram.env`; the image has no `~/.config/codecaine/env`. The container runs as UID 10001, which must be able to read model/token files and write `/data`. The named volume preserves history across container replacement.
 
 ## Development and verification
 

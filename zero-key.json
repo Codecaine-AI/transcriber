@@ -1,0 +1,6 @@
+{
+  "kind": "central-service",
+  "install": ["bun install --frozen-lockfile"],
+  "dev": ["bun run dev"],
+  "requiredKeys": ["DEEPGRAM_API_KEY"]
+}

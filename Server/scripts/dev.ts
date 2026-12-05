@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { ConfigProvider, Effect } from "effect";
 import { isLoopbackHost, parseConfiguration, usage } from "../src/configuration.ts";
+import { requireKeys } from "../src/inference/deepgram.ts";
 
 // A developer launcher, outside the Effect port (preset/gate.json): it composes the child
 // server's environment from process.env and runs `bun --watch` on src/main.ts.
@@ -11,6 +12,12 @@ import { isLoopbackHost, parseConfiguration, usage } from "../src/configuration.
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log(`bun run dev [server arguments]\n\n${usage}`);
 } else {
+  // bun --watch keeps waiting after the child exits, so the launcher checks the keys itself.
+  const missing = await Effect.runPromise(Effect.flip(requireKeys).pipe(Effect.option));
+  if (missing._tag === "Some") {
+    console.error(missing.value.message);
+    process.exit(1);
+  }
   const projectDirectory = resolve(import.meta.dirname, "../..");
   const directory = resolve(projectDirectory, ".local/dev-server");
   await mkdir(directory, { recursive: true, mode: 0o700 });
