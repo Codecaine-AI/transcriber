@@ -5,6 +5,9 @@
 # is kept, so a renewed certificate keeps the same public-key pin. The validity is 825 days, the most
 # Apple accepts for a TLS server certificate. It prints the SHA-256 public-key pin (base64 of the
 # SHA-256 of the DER SubjectPublicKeyInfo) that the Transcriber Client pins.
+# The hub sync also trusts the certificate itself as its CA. After a new certificate, copy
+# ~/.config/transcriber-hub/tls/cert.pem to Client/hub-sync/config/hub-cert.pem in the repo, merge it,
+# and run Client/hub-sync/deploy/install.sh on each client. Otherwise each sync stops with pin_refused.
 # The certificate is its own trust anchor, so it carries CA:TRUE and keyCertSign: Bun, Node and
 # BoringSSL refuse a self-signed CA:FALSE certificate given as the CA ("unable to verify the first
 # certificate"), measured 2026-11-16.
