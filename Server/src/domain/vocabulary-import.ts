@@ -85,6 +85,9 @@ const suffixes: [string, string][] = [
   ["ly", ""],
 ];
 
+// A contraction such as "can't" is a word, with either apostrophe.
+const wordKey = (word: string) => dictionaryKey(word).replaceAll("\u2019", "'");
+
 /** Build the English-word test from word-list text, one word per line.
  * Names in the list count as words, and plain suffixes are stripped on lookup.
  */
@@ -92,10 +95,10 @@ export function englishWordTest(wordList: string) {
   const words = new Set<string>();
   for (const line of wordList.split(/\r?\n/u)) {
     const word = line.trim();
-    if (word !== "" && !word.includes("'")) words.add(dictionaryKey(word));
+    if (word !== "") words.add(wordKey(word));
   }
   return (spelling: string) => {
-    const word = dictionaryKey(spelling);
+    const word = wordKey(spelling);
     return (
       words.has(word) ||
       suffixes.some(
