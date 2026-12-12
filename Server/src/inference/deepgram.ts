@@ -36,6 +36,19 @@ const MAX_KEYTERM_CHARACTERS = 2000;
 const CONNECT_TIMEOUT_MS = 5000;
 const KEEP_ALIVE_MS = 4000;
 
+/** The terms one request carries: the first ones, in order, inside Deepgram's limits. */
+export function deepgramKeyterms(keyterms: string[]) {
+  const sent: string[] = [];
+  let characters = 0;
+  for (const term of new Set(keyterms.map((value) => value.trim()))) {
+    if (!term) continue;
+    if (sent.length >= MAX_KEYTERMS || characters + term.length > MAX_KEYTERM_CHARACTERS) break;
+    sent.push(term);
+    characters += term.length;
+  }
+  return sent;
+}
+
 function unquote(value: string) {
   const quote = value[0];
   return value.length >= 2 && (quote === '"' || quote === "'") && value.endsWith(quote)
@@ -90,15 +103,7 @@ function listenURL(protocol: "https" | "wss", options: DeepgramOptions) {
     parameters.set("channels", "1");
     parameters.set("interim_results", "false");
   }
-  let count = 0;
-  let characters = 0;
-  for (const term of new Set(options.keyterms.map((value) => value.trim()))) {
-    if (!term) continue;
-    if (count >= MAX_KEYTERMS || characters + term.length > MAX_KEYTERM_CHARACTERS) break;
-    parameters.append("keyterm", term);
-    count += 1;
-    characters += term.length;
-  }
+  for (const term of deepgramKeyterms(options.keyterms)) parameters.append("keyterm", term);
   return `${protocol}://${HOST}/v1/listen?${parameters}`;
 }
 

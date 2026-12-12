@@ -10,6 +10,7 @@
     "dev:server": "bun run --cwd Server dev",
     "build:server": "bun run --cwd Server build",
     "generate:api": "bun run --cwd Server generate",
+    "import:vocabulary": "bun Server/scripts/import-vocabulary.ts",
     "fmt": "prettier --write .",
     "fmt:check": "prettier --check .",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives Server",

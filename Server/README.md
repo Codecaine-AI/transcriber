@@ -181,6 +181,17 @@ docker run --rm --name transcriber-server \
 
 The example is the no-GPU image and exposes only host loopback; use the remote-access setup above for clients on other machines. For the container fallback, use `transcriber-server:cuda` and add `--gpus all`. To enable Deepgram in a container, add `--env-file /absolute/path/to/deepgram.env`; the image has no `~/.config/codecaine/env`. The container runs as UID 10001, which must be able to read model/token files and write `/data`. The named volume preserves history across container replacement.
 
+## Vocabulary import
+
+`bun run import:vocabulary -- --vocabulary PATH` adds the approved terms of a personal-model `vocabulary.json` to the Personal list of a running server. Without `--apply` it prints the plan and changes nothing.
+
+- The default target is the development server. Pass `--server` and `--token-file` for another server.
+- A hand entry is never removed, edited or moved. An entry of the import has an id that starts with `vocabulary:`, and a later import only adds aliases to it.
+- A term that a hand entry already holds keeps the hand spelling. Its new aliases go into a separate imported entry for that spelling.
+- A one-word alias that is in the English word list (`--words`, default `/usr/share/dict/words`) is skipped. A missing word list stops the import.
+- New entries join the list in count order, highest first, after the entries already there. The report names each term that falls past the Deepgram keyterm limit.
+- With `--apply`, the preferences from before the import are saved in `--backup-dir` (default `.local/vocabulary-import`) first.
+
 ## Development and verification
 
 From the repository root:
