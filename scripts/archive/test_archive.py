@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -107,13 +108,53 @@ class ArchiveTests(unittest.TestCase):
         m={'id':uid,'status':'completed','createdAt':'2026-09-16T12:00:00Z','rawText':'raw',
             'finalText':'clean','inferenceAudio':{'filename':'inference.wav'}}
         (folder/'metadata.json').write_text(json.dumps(m))
-        with self.assertRaises(ValueError):self.archive.sync_transcriber(source)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.archive.sync_transcriber(source),0)
         self.assertEqual(self.archive.state,{})
+        self.assertIn(uid,self.archive.summary()['error'])
         (folder/'inference.wav').write_bytes(b'audio')
         self.assertEqual(self.archive.sync_transcriber(source),1)
+        self.assertIsNone(self.archive.summary()['error'])
         self.archive.db.execute('delete from records');self.archive.db.commit()
         self.archive.reindex()
         self.assertEqual(self.archive.summary()['sources'][0]['records'],1)
+
+    def test_verify_accepts_carriage_returns_and_catches_a_changed_line_ending(self):
+        uid=str(uuid.uuid4())
+        m=self.archive.load('transcriber',uid)
+        m.update(status='completed',text={'raw':'one\rtwo','clean':'one\r\ntwo'})
+        self.archive.save(m)
+        self.assertEqual(self.archive.verify()['records'],1)
+        (self.archive.record_dir('transcriber',uid)/'clean.txt').write_bytes(b'one\ntwo')
+        with self.assertRaisesRegex(ValueError,'differs'):
+            self.archive.verify()
+
+    def test_drain_status_matches_what_the_worker_archived(self):
+        repo=self.base/'repo';source=repo/'.local/server';takes=source/'generations'
+        def take(name,text):
+            (takes/name).mkdir(parents=True,exist_ok=True)
+            (takes/name/'metadata.json').write_text(text)
+        def drain():
+            result=subprocess.run([sys.executable,str(Path(__file__).parent/'migrate-sotto.py'),'--transcripts',str(self.archive.root),
+                '--repo',str(repo),'--cache',str(self.archive.cache),'--launch-agents',str(self.base/'agents'),
+                'drain-status','--namespace','transcriber'],capture_output=True,text=True)
+            status=json.loads(result.stdout)
+            return result.returncode,status['unarchived'],status['unreadable']
+        uid=str(uuid.uuid4())
+        native={'id':uid,'status':'completed','createdAt':'2026-09-16T12:00:00Z','rawText':'raw','finalText':'Clean.'}
+        take(uid,json.dumps(native))
+        self.assertEqual(drain(),(1,1,0))
+        self.archive.sync_transcriber(source)
+        self.assertEqual(drain(),(0,0,0))
+        # The server moves a corrupt take aside under these names, and the worker never copies it.
+        take(str(uuid.uuid4()).upper()+'.quarantined','{bad')
+        take(str(uuid.uuid4()).upper()+'.quarantined-2',json.dumps(native))
+        self.assertEqual(drain(),(0,0,0))
+        # Any other folder that is not a readable take still blocks the drain.
+        take('unknown','{bad')
+        self.assertEqual(drain(),(1,0,1))
+        native['finalText']='A longer text.';take(uid,json.dumps(native))
+        self.assertEqual(drain(),(1,1,1))
 
     def test_identifiers_cannot_escape_record_directory(self):
         for identifier in ['../../outside',None,'','source-'+ 'a'*64]:
