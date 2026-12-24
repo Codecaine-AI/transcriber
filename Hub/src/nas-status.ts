@@ -382,11 +382,21 @@ const parseManifest = (text: string, where: string) =>
     ),
   );
 
-/// Every manifest: those in db/ oldest day first, and those in db/superseded with the day in each
+/// Every manifest: those in db/ in the order they were made, and those in db/superseded with the day in each
 /// name. It holds Manifest values, so it stays a TypeScript type.
 type Manifests = {
   days: { day: string; manifest: Manifest }[];
   superseded: { day: string; manifest: Manifest }[];
+};
+
+/// The order the manifests were made in: by created_at, then by day. The day alone is not that
+/// order, because a copy for tomorrow can be made before today's.
+const byMade = (a: Manifests["days"][number], b: Manifests["days"][number]) => {
+  const made = (m: Manifest) => {
+    const ms = Date.parse(m.created_at);
+    return Number.isFinite(ms) ? ms : 0;
+  };
+  return made(a.manifest) - made(b.manifest) || a.day.localeCompare(b.day);
 };
 
 function backupAge(manifests: Maybe<Manifests>) {
@@ -409,15 +419,7 @@ function backupAge(manifests: Maybe<Manifests>) {
 function highWater(live: Maybe<DatabaseNumbers>, manifests: Maybe<Manifests>) {
   if (isUnavailable(live)) return unavailable(`the live counts: ${live.reason}`);
   if (isUnavailable(manifests)) return unavailable(`the manifests: ${manifests.reason}`);
-  // Every manifest in the order it was made: by day, then by created_at. A superseded manifest
-  // of a day was made before the one that replaced it.
-  const made = (m: Manifest) => {
-    const ms = Date.parse(m.created_at);
-    return Number.isFinite(ms) ? ms : 0;
-  };
-  const all = [...manifests.days, ...manifests.superseded].sort(
-    (a, b) => a.day.localeCompare(b.day) || made(a.manifest) - made(b.manifest),
-  );
+  const all = [...manifests.days, ...manifests.superseded].sort(byMade);
   if (!all.length) return unavailable("the share holds no database copy manifest");
   const highest: Partial<Counts> = {};
   const highestDay: Partial<Record<Table, string>> = {};
@@ -559,6 +561,7 @@ const program = Effect.gen(function* () {
       yield* checkWindow;
       days.push({ day, manifest: yield* parseManifest(yield* readSmall(path), path) });
     }
+    days.sort(byMade);
     const superseded: Manifests["superseded"] = [];
     const folder = join(manifestDir, "superseded");
     yield* checkWindow;

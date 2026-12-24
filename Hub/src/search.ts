@@ -95,9 +95,12 @@ export function snippet(text: string, q: string): { text: string; marks: [number
   // Two RegExps: the first has no g flag, so it keeps no lastIndex for matchAll to start from.
   const first = new RegExp(source, "iu").exec(body);
   const start = first ? Math.max(0, first.index - SNIPPET_BEFORE) : 0;
-  const part = body.slice(start, start + SNIPPET_LENGTH);
+  const end = start + SNIPPET_LENGTH;
   const marks: [number, number][] = [];
-  for (const m of part.matchAll(new RegExp(source, "giu")))
-    marks.push([m.index, m.index + m[0].length]);
-  return { text: part, marks };
+  // Match on the whole text: a word that the cut splits is no query word.
+  for (const m of body.matchAll(new RegExp(source, "giu"))) {
+    if (m.index + m[0].length > end) break;
+    if (m.index >= start) marks.push([m.index - start, m.index - start + m[0].length]);
+  }
+  return { text: body.slice(start, end), marks };
 }
