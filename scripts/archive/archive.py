@@ -429,7 +429,7 @@ class Archive:
         for p in sorted((self.root / 'records').glob('*/*/metadata.json')):
             m = json.loads(p.read_text())
             for key in ('raw','clean'):
-                if (p.parent / (key + '.txt')).read_text() != (m['text'].get(key) or ''):
+                if (p.parent / (key + '.txt')).read_bytes() != (m['text'].get(key) or '').encode():
                     raise ValueError('Transcript file differs from archived metadata')
             for item in m['artifacts'] + m['source_versions']:
                 f = (p.parent / item['path']).resolve()

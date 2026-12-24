@@ -39,6 +39,7 @@ PORTS = (8391, 8392)
 STEPS = ('move', 'files', 'index', 'state', 'config')
 IN_FLIGHT = ('receiving', 'queued', 'transcribing', 'proofreading')
 UUID_DIR = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+QUARANTINED = re.compile(UUID_DIR.pattern[:-1] + r'\.quarantined(-\d+)?$', re.I)  # a corrupt take the server moved aside
 TEMP_FILE = re.compile(r'^\..+-[a-z0-9_]{8}$')  # tempfile.mkstemp(prefix='.' + name + '-')
 UNSTABLE = 'verification.json'  # rewritten by every archive.py verify run; compared by type and mode only
 WORKERS = 8
@@ -392,7 +393,7 @@ def drain(ctx, namespace):
     state_path = ctx.cache / f'{namespace}-state.json'
     state = load_json(state_path) if state_path.exists() else {}
     for take in takes:
-        if take.name == '.DS_Store':
+        if take.name == '.DS_Store' or QUARANTINED.match(take.name):
             continue
         path = Path(take.path) / 'metadata.json'
         try:
@@ -414,7 +415,8 @@ def drain(ctx, namespace):
         if m['status'] in IN_FLIGHT:
             in_flight.append(take.name)
         elif not m.get('importedSource') and (
-                state.get(str(path)) != [st.st_mtime_ns, st.st_size]
+                # The worker's stamp starts with these two fields; a newer worker adds its mapping version.
+                (state.get(str(path)) or [])[:2] != [st.st_mtime_ns, st.st_size]
                 or not (ctx.records / namespace / safe_id(take.name) / 'metadata.json').exists()):
             unarchived.append(take.name)
     return {'receiving': len(receiving), 'in_flight': len(in_flight), 'unarchived': len(unarchived),
