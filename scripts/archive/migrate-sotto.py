@@ -214,9 +214,8 @@ def junk(rel):
     return os.path.basename(rel) == '.DS_Store'
 
 
-def diff_inventories(a, b, unstable=()):
-    """Paths whose entries differ. .DS_Store compares by type when present on both sides; paths in
-    unstable compare by type and mode only."""
+def diff_inventories(a, b):
+    """Paths whose entries differ. .DS_Store compares by type when present on both sides."""
     out = []
     for rel in sorted(set(a) | set(b)):
         x, y = a.get(rel), b.get(rel)
@@ -225,9 +224,6 @@ def diff_inventories(a, b, unstable=()):
                 out.append(f'type: {rel}')
         elif x is None or y is None:
             out.append(f'{"extra" if x is None else "missing"}: {rel}')
-        elif rel in unstable:
-            if (x['t'], x.get('mode')) != (y['t'], y.get('mode')):
-                out.append(f'type/mode: {rel}')
         elif x != y:
             out.append(f'changed: {rel}')
     return out
@@ -486,7 +482,6 @@ def inspect(ctx, plists):
             index_ids = sorted(r[0] for r in db.execute("select substr(key,7) from records where source='sotto'"))
         finally:
             db.close()
-        f['index_counts'] = counts
         if counts != {OLD: n, 'wispr-flow': wispr} or bad_rows or index_ids != ids:
             surprise(f'index {counts} ({bad_rows} malformed rows) does not match folders (sotto {n}, wispr-flow {wispr})')
         else:
@@ -499,7 +494,6 @@ def inspect(ctx, plists):
     else:
         state = load_json(ctx.old_state)
         keep = {k for k in state if k.startswith(ctx.state_prefix)}
-        f['state_keep'] = len(keep)
         if sorted({Path(k).parent.name.lower() for k in keep}) != ids:
             surprise(f'state: {len(keep)} keys under {ctx.state_prefix} do not match the {n} record ids')
         else:

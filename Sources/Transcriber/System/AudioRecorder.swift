@@ -103,16 +103,10 @@ enum RecordingStorage {
 
     /// A take left behind by a crash or a forced quit is kept, not deleted.
     /// The listing runs synchronously, before any new take can start; the moves
-    /// run in the background. Earlier builds wrote takes to the temporary
-    /// directory under this prefix.
+    /// run in the background.
     static func recoverRemnants() {
         let files = FileManager.default
-        var remnants = (try? files.contentsOfDirectory(at: activeRoot, includingPropertiesForKeys: nil)) ?? []
-        let prefix = "Transcriber-Dev-recording-"
-        remnants += ((try? files.contentsOfDirectory(at: TranscriberTemporaryDirectory.url, includingPropertiesForKeys: nil)) ?? []).filter {
-            let name = $0.lastPathComponent
-            return name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
-        }
+        let remnants = (try? files.contentsOfDirectory(at: activeRoot, includingPropertiesForKeys: nil)) ?? []
         guard !remnants.isEmpty else { return }
         Task.detached(priority: .utility) {
             for remnant in remnants {

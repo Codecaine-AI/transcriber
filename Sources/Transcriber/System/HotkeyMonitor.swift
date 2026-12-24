@@ -566,10 +566,6 @@ final class HotkeyMonitor {
         return pressEdges.isEmpty || pressEdges.contains(edge)
     }
 
-    private func forgetPressEdges() {
-        pressEdges = []
-    }
-
     private func schedulePress() {
         pendingPress?.cancel()
         let id = UUID()
@@ -652,7 +648,7 @@ final class HotkeyMonitor {
         blockedUntilRelease = false
         awaitingObservedRelease = false
         pressStartedTake = false
-        forgetPressEdges()
+        pressEdges = []
         watchdog?.cancel()
         watchdog = nil
         // Fork: single tap already acted on the press; its release does nothing.
@@ -818,7 +814,7 @@ final class HotkeyMonitor {
         blockedUntilRelease = physicalDown
         // Fork: an observed hold awaiting its release keeps its edges, so a
         // late companion is not a new press. A polled hold has none.
-        if !awaitingObservedRelease { forgetPressEdges() }
+        if !awaitingObservedRelease { pressEdges = [] }
         if physicalDown, tap != nil, !awaitingObservedRelease { armWatchdog() }
     }
 

@@ -2,7 +2,6 @@
 const $ = (id) => document.getElementById(id);
 const state = {
   offset: 0,
-  total: 0,
   selected: null,
   sequence: 0,
   detailSequence: 0,
@@ -109,7 +108,6 @@ async function records() {
   });
   const d = await api("/api/records?" + query);
   if (seq !== state.sequence) return;
-  state.total = d.total;
   $("count").textContent = number(d.total) + " records";
   $("records").replaceChildren();
   for (const r of d.items) {
