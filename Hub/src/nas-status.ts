@@ -22,7 +22,7 @@
 //                   or the newest such line in HUB_LOG while that file does not exist yet
 // The high-water alarm is set when a live count is below the highest count in any manifest, in db/
 // or db/superseded, or when any manifest has a count below the highest count of an earlier manifest
-// (by its day, then its created_at), even when the live database has recovered since. Each drop
+// (by its created_at, then its day), even when the live database has recovered since. Each drop
 // names its table, and a manifest drop also names its day. The backup age is the time since the
 // newest manifest was made, and backup_stale is true when it is over 26 hours. The viewer computes
 // the age again from created_at at page load, so an old status file still turns red.
@@ -376,9 +376,11 @@ const isManifest = Schema.is(Manifest);
 const parseManifest = (text: string, where: string) =>
   parseJson(text).pipe(
     Effect.flatMap((m) =>
-      isManifest(m)
-        ? Effect.succeed(m)
-        : Effect.fail(jobError(`${where} is not a database copy manifest`)),
+      !isManifest(m)
+        ? Effect.fail(jobError(`${where} is not a database copy manifest`))
+        : Number.isFinite(Date.parse(m.created_at))
+          ? Effect.succeed(m)
+          : Effect.fail(jobError(`${where} has no valid created_at`)),
     ),
   );
 
@@ -392,10 +394,7 @@ type Manifests = {
 /// The order the manifests were made in: by created_at, then by day. The day alone is not that
 /// order, because a copy for tomorrow can be made before today's.
 const byMade = (a: Manifests["days"][number], b: Manifests["days"][number]) => {
-  const made = (m: Manifest) => {
-    const ms = Date.parse(m.created_at);
-    return Number.isFinite(ms) ? ms : 0;
-  };
+  const made = (m: Manifest) => Date.parse(m.created_at); // parseManifest refused an invalid time
   return made(a.manifest) - made(b.manifest) || a.day.localeCompare(b.day);
 };
 
@@ -404,7 +403,6 @@ function backupAge(manifests: Maybe<Manifests>) {
   const newest = manifests.days.at(-1)?.manifest;
   if (!newest) return unavailable("the share holds no database copy manifest");
   const made = Date.parse(newest.created_at);
-  if (!Number.isFinite(made)) return unavailable(`the newest manifest has no valid created_at`);
   const hours = hoursSince(made);
   return {
     hours,
