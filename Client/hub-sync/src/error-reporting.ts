@@ -23,10 +23,6 @@ export interface ErrorReportingOptions {
   readonly log: (line: string) => void;
   /** The DSN text. It fails with NoDsn when there is none, and its message says why. */
   readonly readDsn: Effect.Effect<string, NoDsn>;
-  /** Loads the SDK. A test passes a stub. */
-  readonly load?: () => Promise<Sdk>;
-  /** Replaces the HTTP transport. A test passes a stub. */
-  readonly transport?: Options["transport"];
 }
 
 export const FLUSH_CAP_MS = 2000;
@@ -38,16 +34,6 @@ const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 /** There is no DSN. The message says where the run looked. */
 export class NoDsn extends Data.TaggedError("NoDsn")<{ readonly message: string }> {}
-
-/** The DSN in a file, such as a mode-600 DSN file. */
-export const dsnFromFile = (file: string) =>
-  Effect.try({
-    try: () => readFileSync(file, "utf8"),
-    catch: (e) =>
-      new NoDsn({
-        message: `no DSN file at ${file} (${(e as NodeJS.ErrnoException).code ?? "unreadable"})`,
-      }),
-  });
 
 /** The DSN in an env var (read through Config), else in the same name in a dotenv file such as
  * ~/workspace/.env (envsync writes it). */
@@ -86,7 +72,7 @@ const HOME_PATH = /\/(?:Users|home)\/[^/\s"'`]+/g;
 const scrub = (text: string) => text.replace(HOME_PATH, "~");
 
 /** The options that keep private data in the process. */
-function sdkOptions(s: Sdk, dsn: string, transport?: Options["transport"]): Options {
+function sdkOptions(s: Sdk, dsn: string): Options {
   return {
     dsn,
     // Only these integrations: no console, http, request data, session, uncaught-error or module integrations.
@@ -127,7 +113,6 @@ function sdkOptions(s: Sdk, dsn: string, transport?: Options["transport"]): Opti
       }
       return event;
     },
-    ...(transport ? { transport } : {}),
   };
 }
 
@@ -149,14 +134,13 @@ export const startErrorReporting = (o: ErrorReportingOptions) =>
       o.log("errors: off, the DSN is not valid");
       return false;
     }
-    const load = o.load ?? (() => import("@sentry/bun"));
     return yield* Effect.tryPromise({
-      try: () => load(),
+      try: () => import("@sentry/bun"),
       catch: (e) => new SdkFailed({ message: e instanceof Error ? e.message : String(e) }),
     }).pipe(
       Effect.flatMap((s) =>
         Effect.try({
-          try: () => ({ s, client: s.init(sdkOptions(s, dsn, o.transport)) }),
+          try: () => ({ s, client: s.init(sdkOptions(s, dsn)) }),
           catch: (e) => new SdkFailed({ message: e instanceof Error ? e.message : String(e) }),
         }),
       ),
