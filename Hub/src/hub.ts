@@ -134,7 +134,10 @@ export function createHub(config: HubConfig) {
     Effect.gen(function* () {
       const device = yield* authenticate(req, ctx);
       yield* windowOpen(clock());
-      const id = yield* parseRecordingId(decodeURIComponent(rawId));
+      const id = yield* Effect.try({
+        try: () => decodeURIComponent(rawId),
+        catch: () => httpError(400, "bad_record", "recording_id must be a UUID"),
+      }).pipe(Effect.flatMap(parseRecordingId));
       ctx.recording = id;
       const held = yield* parseHeld(yield* body(req), id);
       const owner = yield* assertOwner(id, device);

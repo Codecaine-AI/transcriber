@@ -316,14 +316,20 @@ const fill = Effect.fn("fill")(function* (db: Database, jsonl: string, rest: str
         catch: (cause) => new IoError({ cause }),
       });
       if (!("devices" in extra)) return yield* extra;
-      for (const d of extra.devices) {
-        const failed = insertOnce("devices", deviceKey(d), d);
-        if (failed) return yield* failed;
-      }
-      for (const a of extra.audio) {
-        const failed = insertOnce("audio", audioKey(a), a);
-        if (failed) return yield* failed;
-      }
+      // A row that SQLite refuses throws, as in take below, so it fails the rebuild and is no defect.
+      const failed = yield* Effect.try({
+        try: () =>
+          extra.devices.reduce<JobError | null>(
+            (f, d) => f ?? insertOnce("devices", deviceKey(d), d),
+            null,
+          ) ??
+          extra.audio.reduce<JobError | null>(
+            (f, a) => f ?? insertOnce("audio", audioKey(a), a),
+            null,
+          ),
+        catch: (cause) => new IoError({ cause }),
+      });
+      if (failed) return yield* failed;
       // Lines end only at \n. pipeline() fails the rebuild on a read or gunzip error. The reader
       // stops at the first line that take refuses and hands back its JobError.
       let refused: JobError | null = null;
