@@ -155,6 +155,7 @@ final class TranscriberController: ObservableObject {
     let preferences: ClientPreferencesStore
     private let pendingStore: PendingGenerationsStore
     private var pendingEntries: [PendingGenerationEntry]
+    private var isReconcilingPending = false
 
     var isRecording: Bool { activity == .recording }
     var isCapturing: Bool { activity.isCapturing }
@@ -929,7 +930,9 @@ final class TranscriberController: ObservableObject {
     /// Surfaces takes that finished on the server while this app was not
     /// tracking them. Completed results are copy-only here: never inserted.
     private func reconcilePendingGenerations() async {
-        guard !pendingEntries.isEmpty else { return }
+        guard !isReconcilingPending, !pendingEntries.isEmpty else { return }
+        isReconcilingPending = true
+        defer { isReconcilingPending = false }
         // Only the pointer goes. The audio stays on the server and in any local recovery folder.
         let cutoff = Date().addingTimeInterval(-7 * 24 * 60 * 60)
         let stale = pendingEntries.filter { $0.sealedAt < cutoff }

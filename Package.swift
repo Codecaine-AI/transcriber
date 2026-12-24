@@ -16,7 +16,7 @@ products += [
     .library(name: "TranscriberCore", targets: ["TranscriberCore"]),
 ]
 targets += [
-    .target(name: "TranscriberCore"),
+    .target(name: "TranscriberCore", dependencies: ["TranscriberDomain"]),
     .executableTarget(name: "Transcriber", dependencies: ["TranscriberCore", "TranscriberAPI"]),
 ]
 #endif
