@@ -16,7 +16,13 @@ import { join } from "node:path";
 import { Cause, Effect } from "effect";
 import { attempt, codeOf, type IoError, type JobError } from "../../../Hub/src/errors.ts";
 import type { Sha256 } from "../../../Hub/src/record.ts";
-import { readRecord, recordDirs, type ArchiveRecord, type SourceWav } from "./archive.ts";
+import {
+  readRecord,
+  recordDirs,
+  transcriptNames,
+  type ArchiveRecord,
+  type SourceWav,
+} from "./archive.ts";
 import { scanWav } from "./audio.ts";
 import type { ConfirmStore } from "./confirms.ts";
 import { HubClient, StopRun, type HubTarget, type Stop } from "./hub-client.ts";
@@ -99,8 +105,9 @@ const AUDIO_KINDS: unknown[] = ["audio", "original-audio", "opus"];
 
 /// What a delete could lose, by artifact kind: audio when the hub holds none for the take, and
 /// everything that is not known to be something else. archive.py files any unknown export file as
-/// "source-text", so only a .txt that holds text counts as text. A copy that failed before the
-/// metadata was saved leaves a file that metadata.json does not list.
+/// "source-text", so a file counts as text only when each name it had is listed in the export under a
+/// transcript key alone, and it is a .txt that holds text. A copy that failed before the metadata
+/// was saved leaves a file that metadata.json does not list.
 const unsentKinds = Effect.fn("unsentKinds")(function* (
   record: ArchiveRecord,
   hubHasAudio: boolean,
@@ -112,13 +119,15 @@ const unsentKinds = Effect.fn("unsentKinds")(function* (
       () => Effect.succeed<string[]>([]),
     ),
   );
-  const listed = new Set(record.artifacts.map((a) => a.path));
-  const out = files.some((name) => name !== ".DS_Store" && !listed.has(join(folder, name)))
+  const known = new Set(record.artifacts.map((a) => a.path));
+  const out = files.some((name) => name !== ".DS_Store" && !known.has(join(folder, name)))
     ? ["unlisted"]
     : [];
-  for (const { kind, path } of record.artifacts) {
+  const transcripts = yield* transcriptNames(record.exports);
+  for (const { kind, path, names } of record.artifacts) {
     if (kind === "screenshot") continue;
-    if (kind === "source-text" && path && (yield* isText(path))) continue;
+    const listed = names.length > 0 && names.every((name) => transcripts.has(name));
+    if (kind === "source-text" && listed && path && (yield* isText(path))) continue;
     if (AUDIO_KINDS.includes(kind) && (hubHasAudio || (path && (yield* isEmptyAudio(kind, path)))))
       continue;
     out.push(typeof kind === "string" ? kind : "unknown");
