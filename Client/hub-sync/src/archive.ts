@@ -57,10 +57,14 @@ const readJson = (path: string) =>
 /// The WAV the record's audio comes from, as metadata.json lists it: the "original-audio" artifact
 /// of a Transcriber record (not its "audio" inference WAV), the "audio" artifact of a Wispr Flow one.
 // SourceWav stays a TypeScript type: it uses the imported type Sha256.
-export type SourceWav = { path: string; sha256: Sha256; bytes: number | null };
+export type SourceWav = { kind: string; path: string; sha256: Sha256; bytes: number | null };
 
 // TextSha256 stays a TypeScript type: it uses the imported type Sha256.
 export type TextSha256 = { raw: Sha256 | null; clean: Sha256 | null };
+
+/// One entry of the artifacts list in metadata.json, unchecked: path is null when it is no string.
+/// names: every file name that its sources gave it.
+export type Artifact = { kind: unknown; path: string | null; names: unknown[] };
 
 /// One archive record: the post body without its audio, and what the confirm must hold.
 // ArchiveRecord stays a TypeScript type: it uses the generic type `Omit<RecordPost, "audio">`.
@@ -70,6 +74,8 @@ export type ArchiveRecord = {
   recordedAt: string | null; // stamp() form; null for a Wispr Flow row without a timestamp
   post: Omit<RecordPost, "audio">;
   sourceWav: SourceWav | null;
+  artifacts: Artifact[];
+  exports: string[]; // the path of the metadata of each WisprSync export that the record came from
   textSha256: TextSha256;
 };
 
@@ -138,11 +144,41 @@ const sourceWav = Effect.fn("sourceWav")(function* (dir: string, m: Obj, kind: s
   const a = artifacts.find((x) => x.kind === kind);
   if (!a) return null;
   const wav: SourceWav = {
+    kind,
     path: join(dir, yield* str(a, "path")),
     sha256: yield* parseSha(a.sha256, `${kind} sha256`),
     bytes: yield* numOrNull(a, "bytes"),
   };
   return wav;
+});
+
+/// Every artifact that metadata.json lists. A value that is no list counts as one of an unknown kind.
+const artifactsOf = (dir: string, m: Obj): Artifact[] =>
+  (Array.isArray(m.artifacts) ? m.artifacts : [null]).map((entry) => {
+    const { kind, path, original_name, original_names } = o(entry);
+    const names: unknown[] = Array.isArray(original_names) ? original_names : [original_name];
+    return { kind, path: typeof path === "string" ? join(dir, path) : null, names };
+  });
+
+const exportsOf = (dir: string, m: Obj): string[] =>
+  (Array.isArray(m.source_versions) ? m.source_versions : [])
+    .map(o)
+    .flatMap(({ role, path }) =>
+      role === "wisprsync-export" && typeof path === "string" ? [join(dir, path)] : [],
+    );
+
+/// The files keys under which WisprSync lists a transcript (wisprsync/export/metadata.py).
+const TRANSCRIPT_KEYS = ["raw_transcript", "formatted_transcript"];
+
+/// The file names that these exports list under a transcript key and under no other key. An export
+/// that cannot be read fails.
+export const transcriptNames = Effect.fn("transcriptNames")(function* (exports: string[]) {
+  const text = new Set<unknown>();
+  const other = new Set<unknown>();
+  for (const path of exports)
+    for (const [key, name] of Object.entries(o(o(yield* readJson(path)).files)))
+      (TRANSCRIPT_KEYS.includes(key) ? text : other).add(name);
+  return new Set([...text].filter((name) => typeof name === "string" && !other.has(name)));
 });
 
 export const textShas = (post: Omit<RecordPost, "audio">): TextSha256 => ({
@@ -242,6 +278,8 @@ const readWispr = Effect.fn("readWispr")(function* (dir: string) {
     ...head,
     post,
     sourceWav: yield* sourceWav(dir, m, "audio"),
+    artifacts: artifactsOf(dir, m),
+    exports: exportsOf(dir, m),
     textSha256: textShas(post),
   };
   return record;
@@ -307,6 +345,8 @@ const readTranscriber = Effect.fn("readTranscriber")(function* (dir: string) {
     ...head,
     post,
     sourceWav: yield* sourceWav(dir, m, "original-audio"),
+    artifacts: artifactsOf(dir, m),
+    exports: exportsOf(dir, m),
     textSha256: textShas(post),
   };
   return record;

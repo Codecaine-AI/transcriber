@@ -7,10 +7,24 @@
 //     checks that its FLAC was made from a WAV of that SHA-256
 //   - the hub's reconfirm of the stored hashes is ok (the hub hashes the FLAC on the share again)
 //   - its channel result is not "differs" (the mono FLAC drops extra channels with other audio)
+//   - the hub holds audio for it, or every audio file of the record is empty: the sync sends only
+//     the source WAV, so a take can hold other audio that the hub never got
+//   - it holds no second source WAV with audio: the sync sends only the first one
+//   - its artifacts folder holds no file that is unlisted or of an unknown kind. An export file counts
+//     as text only when the export lists it under a transcript key alone, and it is a .txt with text
+import { isUtf8 } from "node:buffer";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { Cause, Effect } from "effect";
-import type { IoError, JobError } from "../../../Hub/src/errors.ts";
+import { attempt, codeOf, type IoError, type JobError } from "../../../Hub/src/errors.ts";
 import type { Sha256 } from "../../../Hub/src/record.ts";
-import { readRecord, recordDirs, type SourceWav } from "./archive.ts";
+import {
+  readRecord,
+  recordDirs,
+  transcriptNames,
+  type ArchiveRecord,
+  type SourceWav,
+} from "./archive.ts";
 import { scanWav } from "./audio.ts";
 import type { ConfirmStore } from "./confirms.ts";
 import { HubClient, StopRun, type HubTarget, type Stop } from "./hub-client.ts";
@@ -24,6 +38,7 @@ export const REASONS = [
   "local_changed", // the record's texts or source WAV differ from what was confirmed
   "reconfirm_failed",
   "channels_differ",
+  "audio_not_on_hub", // it holds audio, or a file that could be audio, that the hub does not hold
   "deletable",
 ] as const;
 export type Reason = (typeof REASONS)[number];
@@ -65,6 +80,66 @@ const localSource = (
               : scan.sha256,
         ),
       );
+
+/// Whether an audio artifact verifiably holds no audio: a file with no bytes, an empty JSON list of
+/// Opus chunks, or a WAV that ends where its samples would start. A wrong header can count 0 frames
+/// while sound follows. A file that cannot be read is not empty.
+const isEmptyAudio = (kind: unknown, path: string): Effect.Effect<boolean> =>
+  Effect.gen(function* () {
+    if ((yield* attempt(() => stat(path))).size === 0) return true;
+    if (kind === "opus")
+      return /^\s*\[\s*\]\s*$/.test(yield* attempt(() => readFile(path, "utf8")));
+    const { layout, bytes } = yield* scanWav(path);
+    return layout.dataBytes === 0 && bytes === layout.dataOffset;
+  }).pipe(Effect.catchCause(() => Effect.succeed(false))); // parseWavHeader throws on a cut header
+
+/// Whether a file is a .txt that holds text: UTF-8 with no zero byte.
+const isText = (path: string): Effect.Effect<boolean> =>
+  /\.txt$/i.test(path)
+    ? attempt(() => readFile(path)).pipe(
+        Effect.map((data) => isUtf8(data) && !data.includes(0)),
+        Effect.catchCause(() => Effect.succeed(false)),
+      )
+    : Effect.succeed(false);
+
+/// The kinds of audio artifact that archive.py writes.
+const AUDIO_KINDS: unknown[] = ["audio", "original-audio", "opus"];
+
+/// What a delete could lose, by artifact kind: audio when the hub holds none for the take, a second
+/// WAV of the source WAV's kind, and everything that is not known to be something else. archive.py
+/// files any unknown export file as "source-text", so a file counts as text only when each name it
+/// had is listed in the export under a transcript key alone, and it is a .txt that holds text. A
+/// copy that failed before the metadata was saved leaves a file that metadata.json does not list.
+const unsentKinds = Effect.fn("unsentKinds")(function* (
+  record: ArchiveRecord,
+  hubHasAudio: boolean,
+) {
+  const folder = join(record.dir, "artifacts");
+  const files = yield* attempt(() => readdir(folder)).pipe(
+    Effect.catchIf(
+      (error) => codeOf(error) === "ENOENT",
+      () => Effect.succeed<string[]>([]),
+    ),
+  );
+  const known = new Set(record.artifacts.map((a) => a.path));
+  const out = files.some((name) => name !== ".DS_Store" && !known.has(join(folder, name)))
+    ? ["unlisted"]
+    : [];
+  const transcripts = yield* transcriptNames(record.exports);
+  const source = record.sourceWav;
+  for (const { kind, path, names } of record.artifacts) {
+    if (kind === "screenshot") continue;
+    const listed = names.length > 0 && names.every((name) => transcripts.has(name));
+    if (kind === "source-text" && listed && path && (yield* isText(path))) continue;
+    const second = source !== null && kind === source.kind && path !== source.path;
+    const held = hubHasAudio && !second; // the hub holds this audio, or audio of the same take
+    if (AUDIO_KINDS.includes(kind) && (held || (path && (yield* isEmptyAudio(kind, path)))))
+      continue;
+    out.push(typeof kind === "string" ? kind : "unknown");
+  }
+  return out;
+});
+
 export const deleteDryRun = Effect.fn("deleteDryRun")(function* (opts: {
   archiveRoot: string;
   store: ConfirmStore;
@@ -173,6 +248,13 @@ export const deleteDryRun = Effect.fn("deleteDryRun")(function* (opts: {
     }
     if (confirm.channels?.differing.length) {
       add({ ...base, reason: "channels_differ", detail: confirm.channels });
+      continue;
+    }
+    const unsent = yield* unsentKinds(record, confirm.flac_sha256 !== null).pipe(
+      Effect.catchCause(() => Effect.succeed(["unreadable"])),
+    );
+    if (unsent.length) {
+      add({ ...base, reason: "audio_not_on_hub", detail: unsent });
       continue;
     }
     add({ ...base, reason: "deletable" });
