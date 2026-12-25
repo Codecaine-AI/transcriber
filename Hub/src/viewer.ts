@@ -294,10 +294,13 @@ export function createViewer(config: ViewerConfig) {
           `select count(*) as n from recordings r where ${filter.where}`,
         )
         .get(...filter.args)?.n ?? 0;
+    // Pick the rows of the page first, so the text and source lookups run for 20 rows, not for all.
+    const order = "order by r.recorded_at desc, r.recording_id";
     const rows = db
       .query<ListRow, SQLQueryBindings[]>(
-        `${LIST_COLUMNS} where ${filter.where}` +
-          " order by r.recorded_at desc, r.recording_id limit ? offset ?",
+        `${LIST_COLUMNS} where r.rowid in` +
+          ` (select r.rowid from recordings r where ${filter.where} ${order} limit ? offset ?)` +
+          ` ${order}`,
       )
       .all(WISPR, ...filter.args, PAGE_SIZE, (page - 1) * PAGE_SIZE);
     return json({ total, page, page_size: PAGE_SIZE, items: rows.map(listItem) });
