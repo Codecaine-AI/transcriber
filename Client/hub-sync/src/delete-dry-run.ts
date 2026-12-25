@@ -10,7 +10,8 @@
 //   - the hub holds audio for it, or every audio file of the record is empty: the sync sends only
 //     the source WAV, so a take can hold other audio that the hub never got
 //   - its artifacts folder holds no file that is unlisted or of an unknown kind
-import { readdir, stat } from "node:fs/promises";
+import { isUtf8 } from "node:buffer";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Cause, Effect } from "effect";
 import { attempt, codeOf, type IoError, type JobError } from "../../../Hub/src/errors.ts";
@@ -72,22 +73,34 @@ const localSource = (
         ),
       );
 
-/// Whether a file verifiably holds no audio: it has no bytes, or it is a WAV of 0 frames with
-/// nothing after them. A header alone can say 0 while sound follows. A file that cannot be read is not empty.
-const isEmptyAudio = (path: string): Effect.Effect<boolean> =>
+/// Whether an audio artifact verifiably holds no audio: a file with no bytes, an empty JSON list of
+/// Opus chunks, or a WAV that ends where its samples would start. A wrong header can count 0 frames
+/// while sound follows. A file that cannot be read is not empty.
+const isEmptyAudio = (kind: unknown, path: string): Effect.Effect<boolean> =>
   Effect.gen(function* () {
     if ((yield* attempt(() => stat(path))).size === 0) return true;
+    if (kind === "opus")
+      return /^\s*\[\s*\]\s*$/.test(yield* attempt(() => readFile(path, "utf8")));
     const { layout, bytes } = yield* scanWav(path);
-    return layout.dataBytes < layout.blockAlign && bytes === layout.dataOffset + layout.dataBytes;
-  }).pipe(Effect.orElseSucceed(() => false));
+    return layout.dataBytes === 0 && bytes === layout.dataOffset;
+  }).pipe(Effect.catchCause(() => Effect.succeed(false))); // parseWavHeader throws on a cut header
+
+/// Whether a file is a .txt that holds text: UTF-8 with no zero byte.
+const isText = (path: string): Effect.Effect<boolean> =>
+  /\.txt$/i.test(path)
+    ? attempt(() => readFile(path)).pipe(
+        Effect.map((data) => isUtf8(data) && !data.includes(0)),
+        Effect.catchCause(() => Effect.succeed(false)),
+      )
+    : Effect.succeed(false);
 
 /// The kinds of audio artifact that archive.py writes.
 const AUDIO_KINDS: unknown[] = ["audio", "original-audio", "opus"];
 
 /// What a delete could lose, by artifact kind: audio when the hub holds none for the take, and
 /// everything that is not known to be something else. archive.py files any unknown export file as
-/// "source-text", so only a .txt counts as text. A copy that failed before the metadata was saved
-/// leaves a file that metadata.json does not list.
+/// "source-text", so only a .txt that holds text counts as text. A copy that failed before the
+/// metadata was saved leaves a file that metadata.json does not list.
 const unsentKinds = Effect.fn("unsentKinds")(function* (
   record: ArchiveRecord,
   hubHasAudio: boolean,
@@ -104,8 +117,9 @@ const unsentKinds = Effect.fn("unsentKinds")(function* (
     ? ["unlisted"]
     : [];
   for (const { kind, path } of record.artifacts) {
-    if (kind === "screenshot" || (kind === "source-text" && path?.endsWith(".txt"))) continue;
-    if (AUDIO_KINDS.includes(kind) && (hubHasAudio || (path && (yield* isEmptyAudio(path)))))
+    if (kind === "screenshot") continue;
+    if (kind === "source-text" && path && (yield* isText(path))) continue;
+    if (AUDIO_KINDS.includes(kind) && (hubHasAudio || (path && (yield* isEmptyAudio(kind, path)))))
       continue;
     out.push(typeof kind === "string" ? kind : "unknown");
   }
@@ -223,7 +237,7 @@ export const deleteDryRun = Effect.fn("deleteDryRun")(function* (opts: {
       continue;
     }
     const unsent = yield* unsentKinds(record, confirm.flac_sha256 !== null).pipe(
-      Effect.orElseSucceed(() => ["unreadable"]),
+      Effect.catchCause(() => Effect.succeed(["unreadable"])),
     );
     if (unsent.length) {
       add({ ...base, reason: "audio_not_on_hub", detail: unsent });
