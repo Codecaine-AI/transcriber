@@ -1073,9 +1073,10 @@ export class GenerationService {
               ? !source || record.importedSource?.provider === "wispr-flow"
               : !record.importedSource,
           )
-          .sort(
-            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
-          );
+          // Parse each date once, not once per comparison.
+          .map((record) => ({ record, at: Date.parse(record.createdAt) }))
+          .sort((a, b) => b.at - a.at || b.record.id.localeCompare(a.record.id))
+          .map(({ record }) => record);
         let start = 0;
         if (before) {
           const index = sorted.findIndex((record) => record.id === before.toUpperCase());

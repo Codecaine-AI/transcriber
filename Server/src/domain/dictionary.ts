@@ -17,17 +17,21 @@ export const defaultDictionary: PersonalDictionary = {
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 const whitespace = /^[\p{White_Space}\u200B]+|[\p{White_Space}\u200B]+$/gu;
 const trim = (text: string) => text.replace(whitespace, "");
+// A grapheme is at least one UTF-16 unit, so only text over the limit needs a grapheme count.
 const validText = (text: string, limit: number) =>
   text.length > 0 &&
-  [...graphemes.segment(text)].length <= limit &&
+  (text.length <= limit || [...graphemes.segment(text)].length <= limit) &&
   text === trim(text) &&
   !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text);
+
+const isASCII = (text: string) => /^[\0-\x7f]*$/.test(text);
 
 /** Unicode default case folding, including expanding folds (ß, ligatures).
  * Upper-then-lower supplies expanding mappings; Unicode's exceptional folds
  * preserve dotless i and uppercase Cherokee, and expand capital sharp s.
  */
 export function caseFold(text: string) {
+  if (isASCII(text)) return text.toLowerCase();
   return [...text]
     .map((character) => {
       const scalar = character.codePointAt(0)!;
