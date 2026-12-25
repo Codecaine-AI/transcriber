@@ -2,12 +2,15 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import uuid
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -154,6 +157,117 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(drain(),(1,0,1))
         native['finalText']='A longer text.';take(uid,json.dumps(native))
         self.assertEqual(drain(),(1,1,1))
+
+    def write_take(self,source,uid,text='Clean.',audio=b'audio',**extra):
+        folder=source/'generations'/uid;folder.mkdir(parents=True,exist_ok=True)
+        native={'id':uid,'status':'completed','createdAt':'2026-09-16T12:00:00Z','rawText':'raw','finalText':text,
+            'inferenceAudio':{'filename':'inference.wav'},**extra}
+        if audio is not None:(folder/'inference.wav').write_bytes(audio)
+        (folder/'metadata.json').write_text(json.dumps(native))
+
+    def archived_text(self,uid):
+        return (self.archive.record_dir('transcriber',uid)/'clean.txt').read_text()
+
+    def saved_state(self):
+        return json.loads(self.archive.state_path.read_text())
+
+    def test_sync_copies_new_changed_retried_and_lost_takes_beside_unchanged_ones(self):
+        source=self.base/'transcriber'
+        same,edited,failed,lost,new=(str(uuid.uuid4()) for _ in range(5))
+        for uid in (same,edited,lost):self.write_take(source,uid)
+        self.write_take(source,failed,audio=None)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.archive.sync_transcriber(source),3)
+            self.assertEqual(self.archive.sync_transcriber(source),0)
+        self.write_take(source,new,'A new take.')
+        self.write_take(source,edited,'A longer edited take.')
+        (source/'generations'/failed/'inference.wav').write_bytes(b'late audio')
+        shutil.rmtree(self.archive.record_dir('transcriber',lost))
+        self.assertEqual(self.archive.sync_transcriber(source),4)
+        self.assertEqual([self.archived_text(uid) for uid in (same,edited,failed,lost,new)],
+            ['Clean.','A longer edited take.','Clean.','Clean.','A new take.'])
+        self.assertIsNone(self.archive.last_error)
+        self.assertEqual(self.archive.sync_transcriber(source),0)
+
+    def test_idle_sync_leaves_the_state_file_alone_and_repairs_a_bad_one(self):
+        source=self.base/'transcriber';path=self.archive.state_path
+        self.write_take(source,str(uuid.uuid4()))
+        self.archive.sync_transcriber(source)
+        good=self.saved_state();self.assertEqual(len(good),1)
+        before=path.stat()
+        self.archive.sync_transcriber(source)
+        self.assertEqual((path.stat().st_ino,path.stat().st_mtime_ns),(before.st_ino,before.st_mtime_ns))
+        def replaced():
+            # The same size and mtime: only the file itself is another one.
+            info=path.stat();other=path.with_name('other');other.write_text('{}'.ljust(info.st_size))
+            os.utime(other,ns=(info.st_atime_ns,info.st_mtime_ns));other.replace(path)
+        for name,spoil in [('damaged',lambda:path.write_text('{bad')),('missing',path.unlink),('replaced',replaced)]:
+            with self.subTest(name):
+                spoil()
+                self.assertEqual(self.archive.sync_transcriber(source),0)
+                self.assertEqual(self.saved_state(),good)
+
+    def test_state_replaced_by_a_second_writer_right_after_our_write_is_written_again(self):
+        source=self.base/'transcriber';path=self.archive.state_path
+        self.write_take(source,str(uuid.uuid4()))
+        real=os.replace
+        def then_second_writer(src,dst):
+            real(src,dst)
+            if Path(dst)==path:
+                other=path.with_name('other');other.write_text('{}');real(other,path)
+        with mock.patch('os.replace',then_second_writer):
+            self.archive.sync_transcriber(source)
+        self.assertEqual(self.saved_state(),{})
+        self.archive.sync_transcriber(source)
+        self.assertEqual(len(self.saved_state()),1)
+
+    def test_failed_state_write_is_retried_by_the_next_idle_sync(self):
+        source=self.base/'transcriber';path=self.archive.state_path
+        self.write_take(source,str(uuid.uuid4()))
+        self.archive.sync_transcriber(source)
+        self.write_take(source,str(uuid.uuid4()))
+        real=os.replace
+        def disk_full(src,dst):
+            if Path(dst)==path:raise OSError('disk full')
+            real(src,dst)
+        with mock.patch('os.replace',disk_full),self.assertRaisesRegex(OSError,'disk full'):
+            self.archive.sync_transcriber(source)
+        self.assertEqual(len(self.saved_state()),1)
+        self.assertEqual(self.archive.sync_transcriber(source),0)
+        self.assertEqual(len(self.saved_state()),2)
+
+    def test_imported_take_is_skipped_until_its_metadata_changes(self):
+        source=self.base/'transcriber';uid=str(uuid.uuid4())
+        self.write_take(source,uid,importedSource={'provider':'wispr-flow','sourceID':uid})
+        self.assertEqual(self.archive.sync_transcriber(source),0)
+        with mock.patch.object(Path,'open',side_effect=OSError('read again')):
+            self.assertEqual(self.archive.sync_transcriber(source),0)
+        self.assertIsNone(self.archive.last_error)
+        self.assertFalse(self.archive.record_dir('transcriber',uid).exists())
+        # The same size and mtime as before: only the content changes.
+        path=source/'generations'/uid/'metadata.json';before=path.stat()
+        self.write_take(source,uid,'No longer imported.')
+        path.write_text(path.read_text().ljust(before.st_size))
+        os.utime(path,ns=(before.st_atime_ns,before.st_mtime_ns))
+        self.assertEqual(path.stat().st_size,before.st_size)
+        self.assertEqual(self.archive.sync_transcriber(source),1)
+        self.assertEqual(self.archived_text(uid),'No longer imported.')
+
+    def test_take_restored_after_an_imported_one_was_read_in_its_place_is_copied(self):
+        source=self.base/'transcriber';uid=str(uuid.uuid4());folder=source/'generations'/uid
+        self.write_take(source,uid)
+        aside=self.base/'aside';real=Path.open;swapped=[]
+        def open_during_swap(path,*args,**kwargs):
+            if swapped or path!=folder.resolve()/'metadata.json':return real(path,*args,**kwargs)
+            swapped.append(path);folder.rename(aside)
+            self.write_take(source,uid,importedSource={'provider':'wispr-flow'})
+            f=real(path,*args,**kwargs)
+            shutil.rmtree(folder);aside.rename(folder)
+            return f
+        with mock.patch.object(Path,'open',open_during_swap):
+            self.assertEqual(self.archive.sync_transcriber(source),0)
+        self.assertEqual(self.archive.sync_transcriber(source),1)
+        self.assertEqual(self.archived_text(uid),'Clean.')
 
     def test_identifiers_cannot_escape_record_directory(self):
         for identifier in ['../../outside',None,'','source-'+ 'a'*64]:

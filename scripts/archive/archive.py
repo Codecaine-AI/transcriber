@@ -47,7 +47,13 @@ def digest(path):
     return h.hexdigest()
 
 
+def identity(info):
+    """What a rename keeps of a file. ctime is left out: a rename changes it."""
+    return info.st_ino, info.st_mtime_ns, info.st_size
+
+
 def atomic(path, data):
+    """Replace the file, and return the identity of the file written here, also if another writer replaces it next."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.' + path.name + '-', dir=path.parent)
@@ -56,7 +62,9 @@ def atomic(path, data):
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
+            written = identity(os.fstat(f.fileno()))
         os.replace(name, path)
+        return written
     finally:
         if os.path.exists(name):
             os.unlink(name)
@@ -111,6 +119,10 @@ class Archive:
         self.db.commit()
         self.state_path = self.cache / 'transcriber-state.json'
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
+        # The identity of the state file last written here. None: the state is not on disk yet.
+        self.state_written = None
+        # Stamps and ctimes of imported records, which the sync never archives. With no copy to check, ctime shows every edit.
+        self.imported = {}
         self.last_error = None
         self.last_sync = None
         # Metadata stamp of each record's last printed failure, so one bad record prints once per change.
@@ -352,6 +364,25 @@ class Archive:
         if (self.cache / MIGRATION_LOCK).exists():
             raise RuntimeError('A transcript archive migration is in progress; the worker stays stopped until it finishes')
 
+    def state_identity(self):
+        try:
+            return identity(os.stat(self.state_path))
+        except OSError:
+            return None
+
+    def unchanged(self, key, name):
+        """True when this pass has nothing to do for a take: its metadata has the stamp of the last pass."""
+        try:
+            info = os.stat(key)
+        except OSError:
+            return False
+        stamp = [info.st_mtime_ns, info.st_size, CONTEXT_MAPPING_VERSION]
+        if self.imported.get(key) == [*stamp, info.st_ctime_ns]:
+            return True
+        # Also check destination: a rebuilt cache or manually moved archive must recover.
+        # A UUID in lower case is its safe_id.
+        return self.state.get(key) == stamp and os.path.exists(f'{self.root}/records/transcriber/{name.lower()}/metadata.json')
+
     def sync_transcriber(self, source):
         self.require_unlocked()
         source = Path(source).expanduser().resolve()
@@ -360,19 +391,27 @@ class Archive:
         self.last_error = None
         failures = []
         changed = 0
-        for path in sorted((source / 'generations').glob('*/metadata.json')):
-            if not UUID_NAME.match(path.parent.name):
+        generations = source / 'generations'
+        # This runs every 3 seconds over every take, so an unchanged take costs two stat calls and no Path.
+        try:
+            names = sorted(os.listdir(generations))
+        except OSError:
+            names = []
+        for name in names:
+            key = f'{generations}/{name}/metadata.json'
+            if not UUID_NAME.match(name) or self.unchanged(key, name) or not os.path.lexists(key):
                 continue
+            path = Path(key)
             try:
-                stamp = [path.stat().st_mtime_ns, path.stat().st_size, CONTEXT_MAPPING_VERSION]
-                key = str(path)
-                # Also check destination: a rebuilt cache or manually moved archive must recover.
-                if self.state.get(key) == stamp and (self.record_dir('transcriber', path.parent.name) / 'metadata.json').exists():
-                    continue
-                original = json.loads(path.read_text())
+                # One open file for both, so the stamp always belongs to the content read here.
+                with path.open() as f:
+                    info = os.fstat(f.fileno())
+                    original = json.loads(f.read())
+                stamp = [info.st_mtime_ns, info.st_size, CONTEXT_MAPPING_VERSION]
                 if original['status'] not in ('completed', 'failed', 'cancelled'):
                     continue
                 if original.get('importedSource'):
+                    self.imported[key] = [*stamp, info.st_ctime_ns]
                     continue  # Wispr history is imported directly and losslessly, not through the server's legacy adapter.
                 m = self.load('transcriber', original['id'])
                 folder = self.record_dir('transcriber', original['id'])
@@ -398,6 +437,7 @@ class Archive:
                         self.add_artifact(m, self.blob(folder, f, kind, p.suffix, name))
                 self.save(m)
                 self.state[key] = stamp
+                self.state_written = None
                 changed += 1
             except Exception as error:
                 # Keep syncing past one bad record. Its state stays unwritten, so it retries every pass.
@@ -410,7 +450,9 @@ class Archive:
                     self.reported[path.parent.name] = failed_stamp
                     print(f'archive_record_failed id={path.parent.name} error={type(error).__name__}: {error}', file=sys.stderr, flush=True)
         self.commit()
-        atomic(self.state_path, encode(self.state))
+        # An idle pass writes nothing. A file that something else changed, damaged or removed is written again.
+        if self.state_written is None or self.state_written != self.state_identity():
+            self.state_written = atomic(self.state_path, encode(self.state))
         self.last_sync = now()
         if failures:
             self.last_error = f'{len(failures)} Transcriber record(s) could not be archived and will retry. First: {failures[0]}'
