@@ -7,10 +7,13 @@
 //     checks that its FLAC was made from a WAV of that SHA-256
 //   - the hub's reconfirm of the stored hashes is ok (the hub hashes the FLAC on the share again)
 //   - its channel result is not "differs" (the mono FLAC drops extra channels with other audio)
+//   - the hub holds audio for it, or it lists no audio but an empty source WAV: the sync sends only
+//     the source WAV, so a take can hold other audio that the hub never got
+//   - it lists no artifact of a kind that this file does not know
 import { Cause, Effect } from "effect";
 import type { IoError, JobError } from "../../../Hub/src/errors.ts";
 import type { Sha256 } from "../../../Hub/src/record.ts";
-import { readRecord, recordDirs, type SourceWav } from "./archive.ts";
+import { readRecord, recordDirs, type ArchiveRecord, type SourceWav } from "./archive.ts";
 import { scanWav } from "./audio.ts";
 import type { ConfirmStore } from "./confirms.ts";
 import { HubClient, StopRun, type HubTarget, type Stop } from "./hub-client.ts";
@@ -24,6 +27,7 @@ export const REASONS = [
   "local_changed", // the record's texts or source WAV differ from what was confirmed
   "reconfirm_failed",
   "channels_differ",
+  "audio_not_on_hub", // it lists audio, or an artifact of an unknown kind, that the hub does not hold
   "deletable",
 ] as const;
 export type Reason = (typeof REASONS)[number];
@@ -65,6 +69,20 @@ const localSource = (
               : scan.sha256,
         ),
       );
+
+/// The artifact kinds that archive.py writes.
+const AUDIO_KINDS: unknown[] = ["audio", "original-audio", "opus"];
+const OTHER_KINDS: unknown[] = ["screenshot", "source-text"];
+
+/// The kinds of the artifacts that a delete would lose: audio when the hub holds none for the take
+/// (other than its source WAV, which the caller found empty), and every kind not listed above.
+const unsentKinds = (record: ArchiveRecord, hubHasAudio: boolean): string[] =>
+  record.artifacts.flatMap(({ kind, path }) => {
+    if (OTHER_KINDS.includes(kind)) return [];
+    if (AUDIO_KINDS.includes(kind) && (hubHasAudio || path === record.sourceWav?.path)) return [];
+    return [typeof kind === "string" ? kind : "unknown"];
+  });
+
 export const deleteDryRun = Effect.fn("deleteDryRun")(function* (opts: {
   archiveRoot: string;
   store: ConfirmStore;
@@ -173,6 +191,11 @@ export const deleteDryRun = Effect.fn("deleteDryRun")(function* (opts: {
     }
     if (confirm.channels?.differing.length) {
       add({ ...base, reason: "channels_differ", detail: confirm.channels });
+      continue;
+    }
+    const unsent = unsentKinds(record, confirm.flac_sha256 !== null);
+    if (unsent.length) {
+      add({ ...base, reason: "audio_not_on_hub", detail: unsent });
       continue;
     }
     add({ ...base, reason: "deletable" });

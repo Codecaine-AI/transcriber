@@ -62,6 +62,9 @@ export type SourceWav = { path: string; sha256: Sha256; bytes: number | null };
 // TextSha256 stays a TypeScript type: it uses the imported type Sha256.
 export type TextSha256 = { raw: Sha256 | null; clean: Sha256 | null };
 
+/// One entry of the artifacts list in metadata.json, unchecked: path is null when it is no string.
+export type Artifact = { kind: unknown; path: string | null };
+
 /// One archive record: the post body without its audio, and what the confirm must hold.
 // ArchiveRecord stays a TypeScript type: it uses the generic type `Omit<RecordPost, "audio">`.
 export type ArchiveRecord = {
@@ -70,6 +73,7 @@ export type ArchiveRecord = {
   recordedAt: string | null; // stamp() form; null for a Wispr Flow row without a timestamp
   post: Omit<RecordPost, "audio">;
   sourceWav: SourceWav | null;
+  artifacts: Artifact[];
   textSha256: TextSha256;
 };
 
@@ -144,6 +148,13 @@ const sourceWav = Effect.fn("sourceWav")(function* (dir: string, m: Obj, kind: s
   };
   return wav;
 });
+
+/// Every artifact that metadata.json lists. A value that is no list counts as one of an unknown kind.
+const artifactsOf = (dir: string, m: Obj): Artifact[] =>
+  (Array.isArray(m.artifacts) ? m.artifacts : [null]).map((entry) => {
+    const { kind, path } = o(entry);
+    return { kind, path: typeof path === "string" ? join(dir, path) : null };
+  });
 
 export const textShas = (post: Omit<RecordPost, "audio">): TextSha256 => ({
   raw: post.transcription ? sha256Hex(post.transcription.text) : null,
@@ -242,6 +253,7 @@ const readWispr = Effect.fn("readWispr")(function* (dir: string) {
     ...head,
     post,
     sourceWav: yield* sourceWav(dir, m, "audio"),
+    artifacts: artifactsOf(dir, m),
     textSha256: textShas(post),
   };
   return record;
@@ -307,6 +319,7 @@ const readTranscriber = Effect.fn("readTranscriber")(function* (dir: string) {
     ...head,
     post,
     sourceWav: yield* sourceWav(dir, m, "original-audio"),
+    artifacts: artifactsOf(dir, m),
     textSha256: textShas(post),
   };
   return record;
