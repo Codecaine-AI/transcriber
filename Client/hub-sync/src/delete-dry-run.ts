@@ -9,7 +9,9 @@
 //   - its channel result is not "differs" (the mono FLAC drops extra channels with other audio)
 //   - the hub holds audio for it, or every audio file of the record is empty: the sync sends only
 //     the source WAV, so a take can hold other audio that the hub never got
-//   - its artifacts folder holds no file that is unlisted or of an unknown kind
+//   - it holds no second source WAV with audio: the sync sends only the first one
+//   - its artifacts folder holds no file that is unlisted or of an unknown kind. An export file counts
+//     as text only when the export lists it under a transcript key alone, and it is a .txt with text
 import { isUtf8 } from "node:buffer";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -103,11 +105,11 @@ const isText = (path: string): Effect.Effect<boolean> =>
 /// The kinds of audio artifact that archive.py writes.
 const AUDIO_KINDS: unknown[] = ["audio", "original-audio", "opus"];
 
-/// What a delete could lose, by artifact kind: audio when the hub holds none for the take, and
-/// everything that is not known to be something else. archive.py files any unknown export file as
-/// "source-text", so a file counts as text only when each name it had is listed in the export under a
-/// transcript key alone, and it is a .txt that holds text. A copy that failed before the metadata
-/// was saved leaves a file that metadata.json does not list.
+/// What a delete could lose, by artifact kind: audio when the hub holds none for the take, a second
+/// WAV of the source WAV's kind, and everything that is not known to be something else. archive.py
+/// files any unknown export file as "source-text", so a file counts as text only when each name it
+/// had is listed in the export under a transcript key alone, and it is a .txt that holds text. A
+/// copy that failed before the metadata was saved leaves a file that metadata.json does not list.
 const unsentKinds = Effect.fn("unsentKinds")(function* (
   record: ArchiveRecord,
   hubHasAudio: boolean,
@@ -124,11 +126,14 @@ const unsentKinds = Effect.fn("unsentKinds")(function* (
     ? ["unlisted"]
     : [];
   const transcripts = yield* transcriptNames(record.exports);
+  const source = record.sourceWav;
   for (const { kind, path, names } of record.artifacts) {
     if (kind === "screenshot") continue;
     const listed = names.length > 0 && names.every((name) => transcripts.has(name));
     if (kind === "source-text" && listed && path && (yield* isText(path))) continue;
-    if (AUDIO_KINDS.includes(kind) && (hubHasAudio || (path && (yield* isEmptyAudio(kind, path)))))
+    const second = source !== null && kind === source.kind && path !== source.path;
+    const held = hubHasAudio && !second; // the hub holds this audio, or audio of the same take
+    if (AUDIO_KINDS.includes(kind) && (held || (path && (yield* isEmptyAudio(kind, path)))))
       continue;
     out.push(typeof kind === "string" ? kind : "unknown");
   }

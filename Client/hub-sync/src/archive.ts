@@ -57,7 +57,7 @@ const readJson = (path: string) =>
 /// The WAV the record's audio comes from, as metadata.json lists it: the "original-audio" artifact
 /// of a Transcriber record (not its "audio" inference WAV), the "audio" artifact of a Wispr Flow one.
 // SourceWav stays a TypeScript type: it uses the imported type Sha256.
-export type SourceWav = { path: string; sha256: Sha256; bytes: number | null };
+export type SourceWav = { kind: string; path: string; sha256: Sha256; bytes: number | null };
 
 // TextSha256 stays a TypeScript type: it uses the imported type Sha256.
 export type TextSha256 = { raw: Sha256 | null; clean: Sha256 | null };
@@ -144,6 +144,7 @@ const sourceWav = Effect.fn("sourceWav")(function* (dir: string, m: Obj, kind: s
   const a = artifacts.find((x) => x.kind === kind);
   if (!a) return null;
   const wav: SourceWav = {
+    kind,
     path: join(dir, yield* str(a, "path")),
     sha256: yield* parseSha(a.sha256, `${kind} sha256`),
     bytes: yield* numOrNull(a, "bytes"),
