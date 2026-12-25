@@ -47,7 +47,13 @@ def digest(path):
     return h.hexdigest()
 
 
+def identity(info):
+    """What a rename keeps of a file. ctime is left out: a rename changes it."""
+    return info.st_ino, info.st_mtime_ns, info.st_size
+
+
 def atomic(path, data):
+    """Replace the file, and return the identity of the file written here, also if another writer replaces it next."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.' + path.name + '-', dir=path.parent)
@@ -56,7 +62,9 @@ def atomic(path, data):
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
+            written = identity(os.fstat(f.fileno()))
         os.replace(name, path)
+        return written
     finally:
         if os.path.exists(name):
             os.unlink(name)
@@ -111,9 +119,9 @@ class Archive:
         self.db.commit()
         self.state_path = self.cache / 'transcriber-state.json'
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
-        # The stat of the state file after the last write here. None: the state is not on disk yet.
+        # The identity of the state file last written here. None: the state is not on disk yet.
         self.state_written = None
-        # Stamps of imported records, which the sync never archives.
+        # Stamps and ctimes of imported records, which the sync never archives. With no copy to check, ctime shows every edit.
         self.imported = {}
         self.last_error = None
         self.last_sync = None
@@ -356,12 +364,11 @@ class Archive:
         if (self.cache / MIGRATION_LOCK).exists():
             raise RuntimeError('A transcript archive migration is in progress; the worker stays stopped until it finishes')
 
-    def state_stat(self):
+    def state_identity(self):
         try:
-            info = os.stat(self.state_path)
+            return identity(os.stat(self.state_path))
         except OSError:
             return None
-        return info.st_ino, info.st_mtime_ns, info.st_size
 
     def unchanged(self, key, name):
         """True when this pass has nothing to do for a take: its metadata has the stamp of the last pass."""
@@ -370,7 +377,7 @@ class Archive:
         except OSError:
             return False
         stamp = [info.st_mtime_ns, info.st_size, CONTEXT_MAPPING_VERSION]
-        if self.imported.get(key) == stamp:
+        if self.imported.get(key) == [*stamp, info.st_ctime_ns]:
             return True
         # Also check destination: a rebuilt cache or manually moved archive must recover.
         # A UUID in lower case is its safe_id.
@@ -396,12 +403,13 @@ class Archive:
                 continue
             path = Path(key)
             try:
-                stamp = [path.stat().st_mtime_ns, path.stat().st_size, CONTEXT_MAPPING_VERSION]
+                info = path.stat()
+                stamp = [info.st_mtime_ns, info.st_size, CONTEXT_MAPPING_VERSION]
                 original = json.loads(path.read_text())
                 if original['status'] not in ('completed', 'failed', 'cancelled'):
                     continue
                 if original.get('importedSource'):
-                    self.imported[key] = stamp
+                    self.imported[key] = [*stamp, info.st_ctime_ns]
                     continue  # Wispr history is imported directly and losslessly, not through the server's legacy adapter.
                 m = self.load('transcriber', original['id'])
                 folder = self.record_dir('transcriber', original['id'])
@@ -441,9 +449,8 @@ class Archive:
                     print(f'archive_record_failed id={path.parent.name} error={type(error).__name__}: {error}', file=sys.stderr, flush=True)
         self.commit()
         # An idle pass writes nothing. A file that something else changed, damaged or removed is written again.
-        if self.state_written is None or self.state_written != self.state_stat():
-            atomic(self.state_path, encode(self.state))
-            self.state_written = self.state_stat()
+        if self.state_written is None or self.state_written != self.state_identity():
+            self.state_written = atomic(self.state_path, encode(self.state))
         self.last_sync = now()
         if failures:
             self.last_error = f'{len(failures)} Transcriber record(s) could not be archived and will retry. First: {failures[0]}'
