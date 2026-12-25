@@ -403,9 +403,11 @@ class Archive:
                 continue
             path = Path(key)
             try:
-                info = path.stat()
+                # One open file for both, so the stamp always belongs to the content read here.
+                with path.open() as f:
+                    info = os.fstat(f.fileno())
+                    original = json.loads(f.read())
                 stamp = [info.st_mtime_ns, info.st_size, CONTEXT_MAPPING_VERSION]
-                original = json.loads(path.read_text())
                 if original['status'] not in ('completed', 'failed', 'cancelled'):
                     continue
                 if original.get('importedSource'):

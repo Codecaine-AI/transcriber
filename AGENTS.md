@@ -14,7 +14,7 @@ Run every command from the repo root. Install with `bun install` at the root (th
 
 - TypeScript in `Server/`: `bun run fmt`, then `bun run check`, `bun run lint` and `bun run fmt:check`.
 - `Hub/` or `Client/hub-sync/`: `bun run --cwd Hub typecheck` or `bun run --cwd Client/hub-sync typecheck`.
-- `scripts/archive/`: `python3 -m unittest discover -s scripts/archive -v` (1 file, 13 tests, under 2 s). One test from `scripts/archive`: `python3 -m unittest -v test_archive.ArchiveTests.<method>`.
+- `scripts/archive/`: `python3 -m unittest discover -s scripts/archive -v` (1 file, 14 tests, under 2 s). One test from `scripts/archive`: `python3 -m unittest -v test_archive.ArchiveTests.<method>`.
 
 **Tier 2, before a PR:** there is no changed-files gate. Diff base: `origin/main`. CI (`.github/workflows/server.yml`) runs `bun run fmt:check`, `bun run check` and `bun run lint` on Ubuntu, and `bun run generate:api --check` and `swift build --force-resolved-versions` on macOS 26. Run the Tier 1 commands of every touched area. The areas below say which checks own which code:
 

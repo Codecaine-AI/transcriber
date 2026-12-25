@@ -198,7 +198,9 @@ class ArchiveTests(unittest.TestCase):
         self.archive.sync_transcriber(source)
         self.assertEqual((path.stat().st_ino,path.stat().st_mtime_ns),(before.st_ino,before.st_mtime_ns))
         def replaced():
-            other=path.with_name('other');other.write_text('{}');other.replace(path)
+            # The same size and mtime: only the file itself is another one.
+            info=path.stat();other=path.with_name('other');other.write_text('{}'.ljust(info.st_size))
+            os.utime(other,ns=(info.st_atime_ns,info.st_mtime_ns));other.replace(path)
         for name,spoil in [('damaged',lambda:path.write_text('{bad')),('missing',path.unlink),('replaced',replaced)]:
             with self.subTest(name):
                 spoil()
@@ -237,7 +239,10 @@ class ArchiveTests(unittest.TestCase):
     def test_imported_take_is_skipped_until_its_metadata_changes(self):
         source=self.base/'transcriber';uid=str(uuid.uuid4())
         self.write_take(source,uid,importedSource={'provider':'wispr-flow','sourceID':uid})
-        for _ in range(2):self.assertEqual(self.archive.sync_transcriber(source),0)
+        self.assertEqual(self.archive.sync_transcriber(source),0)
+        with mock.patch.object(Path,'open',side_effect=OSError('read again')):
+            self.assertEqual(self.archive.sync_transcriber(source),0)
+        self.assertIsNone(self.archive.last_error)
         self.assertFalse(self.archive.record_dir('transcriber',uid).exists())
         # The same size and mtime as before: only the content changes.
         path=source/'generations'/uid/'metadata.json';before=path.stat()
@@ -247,6 +252,22 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(path.stat().st_size,before.st_size)
         self.assertEqual(self.archive.sync_transcriber(source),1)
         self.assertEqual(self.archived_text(uid),'No longer imported.')
+
+    def test_take_restored_after_an_imported_one_was_read_in_its_place_is_copied(self):
+        source=self.base/'transcriber';uid=str(uuid.uuid4());folder=source/'generations'/uid
+        self.write_take(source,uid)
+        aside=self.base/'aside';real=Path.open;swapped=[]
+        def open_during_swap(path,*args,**kwargs):
+            if swapped or path!=folder.resolve()/'metadata.json':return real(path,*args,**kwargs)
+            swapped.append(path);folder.rename(aside)
+            self.write_take(source,uid,importedSource={'provider':'wispr-flow'})
+            f=real(path,*args,**kwargs)
+            shutil.rmtree(folder);aside.rename(folder)
+            return f
+        with mock.patch.object(Path,'open',open_during_swap):
+            self.assertEqual(self.archive.sync_transcriber(source),0)
+        self.assertEqual(self.archive.sync_transcriber(source),1)
+        self.assertEqual(self.archived_text(uid),'Clean.')
 
     def test_identifiers_cannot_escape_record_directory(self):
         for identifier in ['../../outside',None,'','source-'+ 'a'*64]:
